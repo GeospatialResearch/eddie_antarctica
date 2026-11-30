@@ -140,7 +140,7 @@ services:
 
   ingress:
     # The twin's only public entry point: / Terria, /api/ backend, /geoserver/ GeoServer (docker/ingress.conf)
-    image: nginx:1.27-alpine
+    image: nginx:1.31-alpine
     volumes:
       - ./docker/ingress.conf:/etc/nginx/conf.d/default.conf:ro
     environment:
