@@ -16,42 +16,8 @@
 
 # Main Dockerfile for setting up services defined in docker-compose.yml.
 
-FROM continuumio/miniconda3:23.10.0-1 AS build
-# Miniconda layer for building conda environment
-WORKDIR /app
-
-# Install mamba for faster conda solves
-RUN conda install -c conda-forge mamba
-
-# Create Conda environment
-COPY environment.yml .
-RUN mamba env create -f environment.yml
-
-# Make RUN commands use the new environment:
-SHELL ["conda", "run", "-n", "eddie_antarctica", "/bin/bash", "-c"]
-COPY lib/ lib
-# lib/eddie versions itself from git tags, and its .git is not copied in (as the core's own src/Dockerfile does)
-ENV SETUPTOOLS_SCM_PRETEND_VERSION_FOR_EDDIE=5.0.0.dev0
-RUN pip install lib/eddie
-# Install this plugin so the core finds it through its "eddie.plugins" entry point
-COPY pyproject.toml README.md LICENSE ./
-COPY src src/
-RUN pip install --no-deps .
-
-RUN <<EOF
-    # Export conda environment
-    echo "Packaging conda environment - eddie_antarctica"
-    # Pack conda environment to be shared to runtime image
-    # Pack current conda environment to temporary tarball
-    conda-pack --ignore-missing-files -n eddie_antarctica -o /tmp/env.tar
-    mkdir /venv
-    cd /venv
-    # Extract tarball to /venv
-    tar xf /tmp/env.tar
-    rm /tmp/env.tar
-    # Cleanup prefixes and create activation scripts
-    /venv/bin/conda-unpack
-EOF
+# Demo server only: stage 1 is built on a laptop and loaded on the droplet (it can't run the conda solve)
+FROM adt-venv:57 AS build
 
 FROM lparkinson/bg_flood:v0.9 AS runtime
 # BG_Flood stage for running the digital twin. Reduces image size significantly if we use a multi-stage build
