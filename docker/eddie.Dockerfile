@@ -105,6 +105,8 @@ COPY --chown=root:root --chmod=555 --from=build /venv /venv
 # Copy source files and essential runtime files
 COPY --chown=root:root --chmod=444 selected_polygon.geojson .
 COPY --chown=root:root --chmod=555 src src/
-COPY --chown=nonroot:nonroot --chmod=644 src/pywps.cfg src/
+# The core ships the PyWPS config and the backend entrypoint that fills it in
+COPY --chown=root:root --chmod=555 lib/eddie/src/backend_entrypoint.sh src/
+COPY --chown=nonroot:nonroot --chmod=644 lib/eddie/src/pywps.cfg src/
 
 USER nonroot
