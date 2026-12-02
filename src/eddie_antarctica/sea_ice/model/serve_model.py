@@ -19,18 +19,20 @@
 """
 Publish the sea ice forecast to GeoServer as map layers: step 4 of the weekly pipeline.
 
-The weekly layer names never change, so the layers Terria already shows follow the newest forecast. Every run is
-also kept under its own dated names for the runs folder.
+The weekly layer names never change, so the layers Terria already shows follow the newest forecast. Every run, and
+every run's observed week 1, is also kept under its own dated names for the runs folder.
 """
 import logging
 import pathlib
 import tempfile
 
+import pandas as pd
 import xarray as xr
 
 from eddie import geoserver
-from eddie_antarctica.sea_ice.model import sic_data_from_nc, sic_to_nc
-from eddie_antarctica.sea_ice.sea_ice_forecast_layer import forecast_run, layer_name, run_layer_name
+from eddie_antarctica.sea_ice.model import sic_data_from_nc, sic_gnn_model, sic_to_nc
+from eddie_antarctica.sea_ice.sea_ice_forecast_layer import (
+    forecast_run, layer_name, observed_layer_name, run_layer_name)
 
 log = logging.getLogger(__name__)
 
@@ -93,3 +95,47 @@ def add_runs_to_geoserver(directory: pathlib.Path, nsidc_path: pathlib.Path) -> 
                     geoserver.add_gtiff_to_geoserver(gtiff, workspace, gtiff.stem)
             except (OSError, ValueError):
                 log.warning("Sea ice forecast run %s not published", forecast, exc_info=True)
+
+
+def add_observed_to_geoserver(forecast_dir: pathlib.Path, inputs_dir: pathlib.Path, nsidc_path: pathlib.Path) -> None:
+    """
+    Publish each forecast run's week 1 as it was observed (``observed_layer_name``), blended like a forecast week, once.
+
+    Week 1 is the seven days ending on its date. Their daily concentration is read from the first kept inputs folder
+    that holds all seven, so it is found however the inputs' days fall. A run whose week 1 isn't over yet waits.
+
+    Parameters
+    ----------
+    forecast_dir : pathlib.Path
+        Where the weekly forecast task writes its NetCDF files.
+    inputs_dir : pathlib.Path
+        Where the weekly inputs task writes its ``sic_inputs_<last day>/`` folders.
+    nsidc_path : pathlib.Path
+        The NSIDC-0780 file ``sic_to_nc.display_gtiff`` cuts the layers with.
+    """
+    workspace = geoserver.Workspaces.STATIC_FILES_WORKSPACE
+    published = set(geoserver.raster_layers.get_workspace_raster_layers(workspace))
+    folders = sorted(inputs_dir.glob("sic_inputs_????-??-??"))
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        for forecast in sorted(forecast_dir.glob(sic_data_from_nc.FORECAST_GLOB)):
+            week1 = forecast_run(forecast)[1]
+            name = observed_layer_name(week1)
+            if name in published:
+                continue
+            for folder in (f for f in folders if f.name.removeprefix("sic_inputs_") >= week1):
+                try:
+                    with xr.open_dataset(folder / sic_gnn_model.LABEL_FILE) as inputs:
+                        end = pd.Timestamp(week1)
+                        # Whatever hour the days are stamped at, all of each of the seven dates.
+                        days = inputs["sea_ice_concentration"].sel(
+                            time=slice(end - pd.Timedelta(days=6), end + pd.Timedelta(hours=23, minutes=59)))
+                        if days.sizes["time"] < 7:
+                            continue
+                        week = days.mean("time").expand_dims(time=[end]).rename(sic_to_nc.VARIABLE)
+                        observed_nc = sic_to_nc.to_cf_netcdf(week, pathlib.Path(tmp_dir) / f"{name}.nc")
+                    gtiff = sic_to_nc.percent_gtiff(
+                        sic_to_nc.display_gtiff(observed_nc, observed_nc.with_suffix(".tif"), 0, nsidc_path))
+                    geoserver.add_gtiff_to_geoserver(gtiff, workspace, gtiff.stem)
+                    break
+                except (OSError, ValueError):
+                    log.warning("Observed sea ice in %s not published", folder, exc_info=True)

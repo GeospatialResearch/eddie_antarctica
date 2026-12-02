@@ -25,10 +25,11 @@ import numpy as np
 import pandas as pd
 import pytest
 import rasterio as rio
+import xarray as xr
 
 from eddie_antarctica.sea_ice.model import sic_to_nc
 from tests.test_sea_ice.test_model.test_sic_to_nc import (
-    INPUT_TIMES, N_WEEKS, encoded_forecast, model_inputs, node, nsidc_mask)
+    INPUT_TIMES, LATITUDES, LONGITUDES, N_WEEKS, encoded_forecast, model_inputs, node, nsidc_mask)
 
 SERVE_MODEL = "eddie_antarctica.sea_ice.model.serve_model"
 
@@ -129,3 +130,52 @@ def test_an_unreadable_run_is_logged_and_the_runs_after_it_still_published(
     assert f"sic_forecast_week{N_WEEKS}_2024-01-01" in published
     assert "sic_forecast_week1_2023-12-18" not in published
     assert "sic_forecast_8w_2023-12-18.nc" in caplog.text
+
+
+def inputs_folder(inputs_dir: Path, last_day: str) -> Path:
+    """
+    Write one ``sic_inputs_<last day>/`` folder's daily concentration, ten days ending on ``last_day``.
+
+    Parameters
+    ----------
+    inputs_dir : pathlib.Path
+        Where the weekly inputs task writes its folders.
+    last_day : str
+        The last input day, ``YYYY-MM-DD``.
+
+    Returns
+    -------
+    pathlib.Path
+        The folder: ``day * 0.05 + node * 1e-4``, day 0 to 9.
+    """
+    days = pd.date_range(end=last_day, periods=10)
+    nodes = np.arange(LATITUDES.size * LONGITUDES.size).reshape(LATITUDES.size, LONGITUDES.size)
+    values = np.arange(days.size)[:, None, None] * 0.05 + nodes[None] * 1e-4
+    folder = inputs_dir / f"sic_inputs_{last_day}"
+    folder.mkdir(parents=True)
+    xr.Dataset({"sea_ice_concentration": (("time", "lat", "lon"), values.astype("float32"))},
+               coords={"time": days, "lat": LATITUDES, "lon": LONGITUDES},
+               ).to_netcdf(folder / "sea_ice_concentration.nc")
+    return folder
+
+
+def test_each_runs_week_1_is_published_as_observed_once_its_seven_days_are_in(published: Dict[str, List[float]],
+                                                                               tmp_path: Path) -> None:
+    """
+    A run's week 1 is the seven days ending on its week 1 date; their mean is published once, from any inputs folder.
+
+    The folder here ends a day late, so its last seven days are not that week. The newest run's week 1 is not over.
+    """
+    for week1 in ("2023-12-18", "2023-12-25", "2024-01-01"):
+        (tmp_path / f"sic_forecast_8w_{week1}.nc").touch()
+    inputs_folder(tmp_path / "inputs", "2023-12-26")
+    published["sic_observed_2023-12-18"] = []
+    nsidc_path = nsidc_mask(tmp_path / "nsidc.nc", 1.0, np.array([(10.0, 10.0, -41.0, -41.0)]))
+
+    importlib.import_module(SERVE_MODEL).add_observed_to_geoserver(tmp_path, tmp_path / "inputs", nsidc_path)
+
+    assert list(published) == ["sic_observed_2023-12-18", "sic_observed_2023-12-25"]
+    assert published["sic_observed_2023-12-18"] == []
+    assert published["sic_observed_2023-12-25"][0] == 255
+    # 19..25 December are days 2 to 8 of the folder: mean day 5. Whole percents, like the runs' layers.
+    np.testing.assert_allclose(published["sic_observed_2023-12-25"][1], np.floor((0.25 + node(30, -42.0) * 1e-4) * 100), atol=1)

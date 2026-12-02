@@ -105,9 +105,10 @@ def forecast_sea_ice(inputs_path: str) -> str:
 
 @app.task(base=OnFailureStateTask)
 def publish_sea_ice_runs() -> None:
-    """Publish every forecast run on disk that GeoServer doesn't hold yet. Runs no model."""
-    serve_model.add_runs_to_geoserver(EnvVariable.FORECAST_NETCDF_DIR,
-                                      EnvVariable.SIC_MODEL_DIR / land_mask_from_nsidc.FILE_NAME)
+    """Publish every forecast run on disk, and its observed week 1, that GeoServer doesn't hold yet. Runs no model."""
+    nsidc_path = EnvVariable.SIC_MODEL_DIR / land_mask_from_nsidc.FILE_NAME
+    serve_model.add_runs_to_geoserver(EnvVariable.FORECAST_NETCDF_DIR, nsidc_path)
+    serve_model.add_observed_to_geoserver(EnvVariable.FORECAST_NETCDF_DIR, EnvVariable.SEA_ICE_INPUTS_DIR, nsidc_path)
 
 
 @app.task(base=OnFailureStateTask)

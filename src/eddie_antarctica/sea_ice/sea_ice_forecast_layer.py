@@ -3,7 +3,8 @@ The plain functions behind the sea ice forecast WPS process, kept free of Celery
 
 Each forecast run publishes every week as its own stable layer (``serve_model``), so the process only reads the
 week's date and points Terria at that layer: nothing is drawn per request, and the layer is always the newest forecast.
-``runs_catalog`` lists every kept run by its own dates, for the catalog's runs folder.
+``runs_catalog`` lists every kept run by its own dates, for the catalog's runs folder, each headed by its observed
+week 1 once there is one.
 """
 import datetime
 import json
@@ -14,7 +15,7 @@ from typing import Any, Dict, List, Tuple, Union
 import pandas as pd
 import xarray as xr
 
-from eddie_antarctica.sea_ice.model import sic_data_from_nc, sic_to_nc
+from eddie_antarctica.sea_ice.model import sic_data_from_nc, sic_gnn_model, sic_to_nc
 from eddie_antarctica.sea_ice.sea_ice_enum import ChartMethod
 
 # The SLD every week's layer is drawn with, already in ``src/static/geo``.
@@ -91,7 +92,43 @@ def run_layer_name(week: int, week1: str) -> str:
     return f"{layer_name(week)}_{week1}"
 
 
-def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[str]) -> Dict[str, Any]:
+def observed_layer_name(last_day: str) -> str:
+    """
+    Name the GeoServer layer for a forecast run's week 1 as it was observed.
+
+    Parameters
+    ----------
+    last_day : str
+        The run's week 1 date, ``YYYY-MM-DD``: the last of the week's seven days.
+
+    Returns
+    -------
+    str
+        ``sic_observed_<last_day>``: the mean of the week's seven observed days, drawn like a smoothed forecast week.
+    """
+    return f"sic_observed_{last_day}"
+
+
+def nz_time(path: pathlib.Path) -> str:
+    """
+    Say when a file was written, in New Zealand time.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        The file.
+
+    Returns
+    -------
+    str
+        E.g. ``02/12/2026 at 09:14:05 AM``.
+    """
+    written = datetime.datetime.fromtimestamp(path.stat().st_mtime, zoneinfo.ZoneInfo("Pacific/Auckland"))
+    return f"{written:%d/%m/%Y at %I:%M:%S %p}"
+
+
+def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[str],
+                 inputs_dir: pathlib.Path) -> Dict[str, Any]:
     """
     Build the Terria init file listing every forecast run whose layers are in GeoServer, each by its own dates.
 
@@ -103,14 +140,18 @@ def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[st
         Public GeoServer root, e.g. ``http://localhost:8088``.
     published : List[str]
         The layer names GeoServer holds. A run is listed once its last week is, which ``serve_model`` publishes last.
+    inputs_dir : pathlib.Path
+        Where the weekly inputs task writes its ``sic_inputs_<last day>/`` folders; an observed week was downloaded
+        in the first one ending on or after it.
 
     Returns
     -------
     Dict[str, Any]
         ``{"catalog": [...]}``: one group per run, newest first, headed by its week 1 date and holding its smoothed
-        week layers, each named with the date it is valid on. The group and its layers say when the run's file was
-        written, in New Zealand time. Each layer has its own WMS address, so Terria reads one layer's capabilities,
-        not the whole, ever-growing workspace's.
+        week layers, each named with the date it is valid on. Once its week 1 has been observed, that observed week
+        heads the group, for comparison, saying what it is and when it was downloaded. The group and its forecast
+        layers say when the run's file was written, in New Zealand time. Each layer has its own WMS address, so
+        Terria reads one layer's capabilities, not the whole, ever-growing workspace's.
     """
     runs = []
     forecasts = directory.glob(sic_data_from_nc.FORECAST_GLOB)
@@ -119,17 +160,27 @@ def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[st
         if run_layer_name(n_weeks, week1) not in published:
             continue
         dates = pd.date_range(week1, periods=n_weeks, freq=sic_to_nc.FORECAST_STEP)
-        ran = datetime.datetime.fromtimestamp(forecast.stat().st_mtime, zoneinfo.ZoneInfo("Pacific/Auckland"))
-        ran = f"This forecast was run on {ran:%d/%m/%Y at %I:%M:%S %p}"
+        ran = f"This forecast was run on {nz_time(forecast)}"
+        layers = [(f"Sea Ice Forecast on {date:%d/%m/%y}", run_layer_name(week, week1), ran)
+                  for week, date in enumerate(dates, 1)]
+        if observed_layer_name(week1) in published:
+            observed = (f"What the NSIDC satellites measured in the week ending {dates[0]:%d/%m/%Y}: the average of "
+                        "its 7 daily sea ice concentrations, smoothed and coloured like the forecast to compare with "
+                        "this run's week 1.")
+            label = next((folder / sic_gnn_model.LABEL_FILE for folder in sorted(inputs_dir.glob("sic_inputs_*"))
+                          if folder.name.removeprefix("sic_inputs_") >= week1), None)
+            if label and label.exists():
+                observed += f" Downloaded on {nz_time(label)}."
+            layers.insert(0, (f"Observed ({dates[0]:%d/%m/%y})", observed_layer_name(week1), observed))
         runs.append({"type": "group", "name": f"Forecast from {dates[0]:%d/%m/%y}", "description": ran, "members": [{
             "type": "wms",
-            "name": f"Sea Ice Forecast on {date:%d/%m/%y}",
-            "description": ran,
-            "url": f"{geoserver_url}/geoserver/static_files/{run_layer_name(week, week1)}/wms",
-            "layers": run_layer_name(week, week1),
+            "name": name,
+            "description": description,
+            "url": f"{geoserver_url}/geoserver/static_files/{layer}/wms",
+            "layers": layer,
             "styles": PERCENT_STYLE,
             "crs": "EPSG:4326",
-        } for week, date in enumerate(dates, start=1)]})
+        } for name, layer, description in layers]})
     return {"catalog": runs}
 
 
