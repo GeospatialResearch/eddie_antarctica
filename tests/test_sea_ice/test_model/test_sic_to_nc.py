@@ -304,3 +304,17 @@ def test_percent_geotiff_rounds_down_so_no_value_changes_colour_band(tmp_path: P
     with rio.open(sic_to_nc.percent_gtiff(tmp_path / "week.tif")) as raster:
         assert (raster.dtypes[0], raster.nodata) == ("uint8", 255)
         assert raster.read(1).tolist() == [[0, 14, 15, 99, 100, 255]]
+
+
+def test_difference_geotiff_is_forecast_minus_observed_in_percentage_points(tmp_path: Path) -> None:
+    """Negative where the forecast had too little ice, positive where too much; land in either is nodata."""
+    for name, values in (("forecast", [0.10, 0.75, 0.5, np.nan]), ("observed", [0.40, 0.70, np.nan, 0.5])):
+        grid = xr.DataArray(np.array([values], dtype="float32"), dims=("y", "x"),
+                            coords={"y": [-41.0], "x": np.arange(4.0)}).rio.write_crs(4326)
+        grid.rio.to_raster(tmp_path / f"{name}.tif")
+
+    diff = sic_to_nc.difference_gtiff(tmp_path / "forecast.tif", tmp_path / "observed.tif", tmp_path / "diff.tif")
+
+    with rio.open(diff) as raster:
+        assert (raster.dtypes[0], raster.nodata) == ("int16", sic_to_nc.DIFF_NODATA)
+        assert raster.read(1).tolist() == [[-30, 5, sic_to_nc.DIFF_NODATA, sic_to_nc.DIFF_NODATA]]

@@ -32,7 +32,7 @@ import xarray as xr
 from eddie import geoserver
 from eddie_antarctica.sea_ice.model import sic_data_from_nc, sic_gnn_model, sic_to_nc
 from eddie_antarctica.sea_ice.sea_ice_forecast_layer import (
-    forecast_run, layer_name, observed_layer_name, run_layer_name)
+    diff_layer_name, forecast_run, layer_name, observed_layer_name, run_layer_name)
 
 log = logging.getLogger(__name__)
 
@@ -99,8 +99,9 @@ def add_runs_to_geoserver(directory: pathlib.Path, nsidc_path: pathlib.Path) -> 
 
 def add_observed_to_geoserver(forecast_dir: pathlib.Path, inputs_dir: pathlib.Path, nsidc_path: pathlib.Path) -> None:
     """
-    Publish each forecast run's week 1 as it was observed (``observed_layer_name``), blended like a forecast week, once.
+    Publish each forecast run's week 1 as it was observed (``observed_layer_name``) and the forecast minus it, once.
 
+    The observed week is blended like a forecast week; the difference (``diff_layer_name``) is published last.
     Week 1 is the seven days ending on its date. Their daily concentration is read from the first kept inputs folder
     that holds all seven, so it is found however the inputs' days fall. A run whose week 1 isn't over yet waits.
 
@@ -120,7 +121,7 @@ def add_observed_to_geoserver(forecast_dir: pathlib.Path, inputs_dir: pathlib.Pa
         for forecast in sorted(forecast_dir.glob(sic_data_from_nc.FORECAST_GLOB)):
             week1 = forecast_run(forecast)[1]
             name = observed_layer_name(week1)
-            if name in published:
+            if diff_layer_name(week1) in published:
                 continue
             for folder in (f for f in folders if f.name.removeprefix("sic_inputs_") >= week1):
                 try:
@@ -133,9 +134,13 @@ def add_observed_to_geoserver(forecast_dir: pathlib.Path, inputs_dir: pathlib.Pa
                             continue
                         week = days.mean("time").expand_dims(time=[end]).rename(sic_to_nc.VARIABLE)
                         observed_nc = sic_to_nc.to_cf_netcdf(week, pathlib.Path(tmp_dir) / f"{name}.nc")
-                    gtiff = sic_to_nc.percent_gtiff(
-                        sic_to_nc.display_gtiff(observed_nc, observed_nc.with_suffix(".tif"), 0, nsidc_path))
-                    geoserver.add_gtiff_to_geoserver(gtiff, workspace, gtiff.stem)
+                    observed = sic_to_nc.display_gtiff(observed_nc, observed_nc.with_suffix(".tif"), 0, nsidc_path)
+                    forecast_week1 = sic_to_nc.display_gtiff(forecast, pathlib.Path(tmp_dir) / "week1.tif", 0,
+                                                             nsidc_path)
+                    diff = sic_to_nc.difference_gtiff(forecast_week1, observed,
+                                                      pathlib.Path(tmp_dir) / f"{diff_layer_name(week1)}.tif")
+                    for gtiff in (sic_to_nc.percent_gtiff(observed), diff):
+                        geoserver.add_gtiff_to_geoserver(gtiff, workspace, gtiff.stem)
                     break
                 except (OSError, ValueError):
                     log.warning("Observed sea ice in %s not published", folder, exc_info=True)

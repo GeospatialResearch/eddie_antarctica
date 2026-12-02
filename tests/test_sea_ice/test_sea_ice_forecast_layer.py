@@ -166,12 +166,14 @@ def test_runs_catalog_is_empty_before_the_first_forecast(tmp_path: Path) -> None
     assert sea_ice_forecast_layer.runs_catalog(tmp_path, "http://gs:8088", [], tmp_path) == {"catalog": []}
 
 
-def test_a_run_whose_week_1_has_been_observed_shows_the_observed_week_first(tmp_path: Path) -> None:
-    """Week 1 beside what was then observed is the hindcast; a run not yet observed has no such item."""
+def test_a_run_whose_week_1_has_been_observed_shows_the_observed_week_and_the_forecast_minus_it_first(
+        tmp_path: Path) -> None:
+    """Week 1 beside what was then observed is the hindcast; a run not yet observed has no such items."""
     for week1 in ("2026-11-17", "2026-11-24"):
         (tmp_path / f"sic_forecast_8w_{week1}.nc").touch()
         os.utime(tmp_path / f"sic_forecast_8w_{week1}.nc", (RUN_MTIME, RUN_MTIME))
-    published = ["sic_forecast_week8_2026-11-17", "sic_forecast_week8_2026-11-24", "sic_observed_2026-11-17"]
+    published = ["sic_forecast_week8_2026-11-17", "sic_forecast_week8_2026-11-24", "sic_observed_2026-11-17",
+                 "sic_diff_2026-11-17"]
     for folder in ("sic_inputs_2026-11-10", "sic_inputs_2026-11-24"):  # the 24th holds the 17th's week
         (tmp_path / folder).mkdir()
         (tmp_path / folder / "sea_ice_concentration.nc").touch()
@@ -181,15 +183,34 @@ def test_a_run_whose_week_1_has_been_observed_shows_the_observed_week_first(tmp_
 
     assert [run["members"][0]["name"] for run in catalog["catalog"]] == [
         "Sea Ice Forecast on 24/11/26", "Observed (17/11/26)"]
-    assert catalog["catalog"][1]["members"][0] == {
+    downloaded = " Observed data downloaded on 02/12/2026 at 09:14:05 AM."
+    assert catalog["catalog"][1]["members"][:3] == [{
         "type": "wms",
         "name": "Observed (17/11/26)",
         "description": "What the NSIDC satellites measured in the week ending 17/11/2026: the average of its 7 daily "
                        "sea ice concentrations, smoothed and coloured like the forecast to compare with this run's "
-                       "week 1. Downloaded on 02/12/2026 at 09:14:05 AM.",
+                       f"week 1.{downloaded}",
         "url": "http://gs:8088/geoserver/static_files/sic_observed_2026-11-17/wms",
         "layers": "sic_observed_2026-11-17",
         "styles": "sic_forecast_8w_percent",
         "crs": "EPSG:4326",
-    }
-    assert len(catalog["catalog"][1]["members"]) == 9
+    }, {
+        "type": "wms",
+        "name": "Forecast minus observed (17/11/26)",
+        "description": "This run's forecast for the week ending 17/11/2026 minus what was observed, in percentage "
+                       "points: red where the forecast had too much ice, blue where it had too little, clear within 5 "
+                       f"points. {RAN}.{downloaded}",
+        "url": "http://gs:8088/geoserver/static_files/sic_diff_2026-11-17/wms",
+        "layers": "sic_diff_2026-11-17",
+        "styles": "sic_forecast_diff",
+        "crs": "EPSG:4326",
+    }, {
+        "type": "wms",
+        "name": "Sea Ice Forecast on 17/11/26",
+        "description": RAN,
+        "url": "http://gs:8088/geoserver/static_files/sic_forecast_week1_2026-11-17/wms",
+        "layers": "sic_forecast_week1_2026-11-17",
+        "styles": "sic_forecast_8w_percent",
+        "crs": "EPSG:4326",
+    }]
+    assert len(catalog["catalog"][1]["members"]) == 10

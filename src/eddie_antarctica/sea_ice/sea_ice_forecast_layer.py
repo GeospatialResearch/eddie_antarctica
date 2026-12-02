@@ -23,6 +23,8 @@ STYLE = "sic_forecast_8w"
 
 # The same colours for the whole-percent layers kept for every run (``runs_catalog``).
 PERCENT_STYLE = "sic_forecast_8w_percent"
+# Style of each run's forecast-minus-observed week 1, ``src/static/geo/sic_forecast_diff.sld``.
+DIFF_STYLE = "sic_forecast_diff"
 
 # Chart route in ``eddie_antarctica/blueprint.py``; Terria appends the GetFeatureInfo query to it.
 TIMESERIES_ROUTE = "/sea-ice-forecast-timeseries"
@@ -109,6 +111,23 @@ def observed_layer_name(last_day: str) -> str:
     return f"sic_observed_{last_day}"
 
 
+def diff_layer_name(last_day: str) -> str:
+    """
+    Name the GeoServer layer for a forecast run's week 1 minus what was observed that week.
+
+    Parameters
+    ----------
+    last_day : str
+        The run's week 1 date, ``YYYY-MM-DD``: the last of the week's seven days.
+
+    Returns
+    -------
+    str
+        ``sic_diff_<last_day>``: percentage points, negative where the forecast had too little ice.
+    """
+    return f"sic_diff_{last_day}"
+
+
 def nz_time(path: pathlib.Path) -> str:
     """
     Say when a file was written, in New Zealand time.
@@ -149,7 +168,8 @@ def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[st
     Dict[str, Any]
         ``{"catalog": [...]}``: one group per run, newest first, headed by its week 1 date and holding its smoothed
         week layers, each named with the date it is valid on. Once its week 1 has been observed, that observed week
-        heads the group, for comparison, saying what it is and when it was downloaded. The group and its forecast
+        heads the group, for comparison, followed by the forecast minus it, both saying what they are and when the
+        observed week was downloaded. The group and its forecast
         layers say when the run's file was written, in New Zealand time. Each layer has its own WMS address, so
         Terria reads one layer's capabilities, not the whole, ever-growing workspace's.
     """
@@ -161,26 +181,30 @@ def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[st
             continue
         dates = pd.date_range(week1, periods=n_weeks, freq=sic_to_nc.FORECAST_STEP)
         ran = f"This forecast was run on {nz_time(forecast)}"
-        layers = [(f"Sea Ice Forecast on {date:%d/%m/%y}", run_layer_name(week, week1), ran)
+        layers = [(f"Sea Ice Forecast on {date:%d/%m/%y}", run_layer_name(week, week1), PERCENT_STYLE, ran)
                   for week, date in enumerate(dates, 1)]
-        if observed_layer_name(week1) in published:
-            observed = (f"What the NSIDC satellites measured in the week ending {dates[0]:%d/%m/%Y}: the average of "
-                        "its 7 daily sea ice concentrations, smoothed and coloured like the forecast to compare with "
-                        "this run's week 1.")
+        if diff_layer_name(week1) in published:
             label = next((folder / sic_gnn_model.LABEL_FILE for folder in sorted(inputs_dir.glob("sic_inputs_*"))
                           if folder.name.removeprefix("sic_inputs_") >= week1), None)
-            if label and label.exists():
-                observed += f" Downloaded on {nz_time(label)}."
-            layers.insert(0, (f"Observed ({dates[0]:%d/%m/%y})", observed_layer_name(week1), observed))
+            downloaded = f" Observed data downloaded on {nz_time(label)}." if label and label.exists() else ""
+            observed = (f"What the NSIDC satellites measured in the week ending {dates[0]:%d/%m/%Y}: the average of "
+                        "its 7 daily sea ice concentrations, smoothed and coloured like the forecast to compare with "
+                        f"this run's week 1.{downloaded}")
+            diff = (f"This run's forecast for the week ending {dates[0]:%d/%m/%Y} minus what was observed, in "
+                    "percentage points: red where the forecast had too much ice, blue where it had too little, clear "
+                    f"within 5 points. {ran}.{downloaded}")
+            layers[:0] = [(f"Observed ({dates[0]:%d/%m/%y})", observed_layer_name(week1), PERCENT_STYLE, observed),
+                          (f"Forecast minus observed ({dates[0]:%d/%m/%y})", diff_layer_name(week1), DIFF_STYLE,
+                           diff)]
         runs.append({"type": "group", "name": f"Forecast from {dates[0]:%d/%m/%y}", "description": ran, "members": [{
             "type": "wms",
             "name": name,
             "description": description,
             "url": f"{geoserver_url}/geoserver/static_files/{layer}/wms",
             "layers": layer,
-            "styles": PERCENT_STYLE,
+            "styles": style,
             "crs": "EPSG:4326",
-        } for name, layer, description in layers]})
+        } for name, layer, style, description in layers]})
     return {"catalog": runs}
 
 

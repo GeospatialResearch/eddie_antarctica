@@ -51,6 +51,9 @@ FORECAST_STEP = pd.Timedelta(weeks=1)
 # No-data value of the whole-percent GeoTIFFs kept for every run (``percent_gtiff``).
 PERCENT_NODATA = 255
 
+# No-data value of the forecast-minus-observed GeoTIFFs (``difference_gtiff``), int16 percentage points.
+DIFF_NODATA = -32768
+
 #: The model's 50 x 360 1-degree grid in its native order: latitude ascending, longitude 0..359.
 #: Each label is the south-west corner of the 4 x 4 block of 0.25-degree cells averaged into it,
 #: as the training data was built (``sic_data_from_nsidc.regrid_to_1deg``, ``sic_data_from_era5.era5_to_1deg``).
@@ -242,4 +245,35 @@ def percent_gtiff(gtiff_path: pathlib.Path) -> pathlib.Path:
         percent = np.floor(grid.load() * 100).fillna(PERCENT_NODATA).astype("uint8")
     percent.encoding.clear()
     percent.rio.write_nodata(PERCENT_NODATA, inplace=True).rio.to_raster(gtiff_path, compress="DEFLATE", predictor=2)
+    return gtiff_path
+
+
+def difference_gtiff(forecast_gtiff: pathlib.Path, observed_gtiff: pathlib.Path,
+                     gtiff_path: pathlib.Path) -> pathlib.Path:
+    """
+    Write a forecast week minus what was observed that week, both ``display_gtiff`` GeoTIFFs on the same grid.
+
+    Parameters
+    ----------
+    forecast_gtiff : pathlib.Path
+        The forecast week, concentration 0..1 and NaN on land.
+    observed_gtiff : pathlib.Path
+        The observed week, likewise.
+    gtiff_path : pathlib.Path
+        Where to write the difference.
+
+    Returns
+    -------
+    pathlib.Path
+        ``gtiff_path``: int16 percentage points, negative where the forecast had too little ice, ``DIFF_NODATA``
+        where either is missing, drawn with ``sic_forecast_diff.sld``. Rounded from the full values, so it can be one
+        point off the difference of the two rounded-down layers shown beside it.
+    """
+    with rioxarray.open_rasterio(forecast_gtiff, masked=True) as forecast, \
+            rioxarray.open_rasterio(observed_gtiff, masked=True) as observed:
+        # Exact: a grid that drifted would otherwise leave an empty layer, which is never redone.
+        forecast, observed = xr.align(forecast.load(), observed.load(), join="exact")
+        diff = np.round((forecast - observed) * 100).fillna(DIFF_NODATA).astype("int16")
+    diff.encoding.clear()
+    diff.rio.write_nodata(DIFF_NODATA, inplace=True).rio.to_raster(gtiff_path, compress="DEFLATE", predictor=2)
     return gtiff_path

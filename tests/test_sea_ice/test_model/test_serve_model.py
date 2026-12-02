@@ -159,23 +159,29 @@ def inputs_folder(inputs_dir: Path, last_day: str) -> Path:
     return folder
 
 
-def test_each_runs_week_1_is_published_as_observed_once_its_seven_days_are_in(published: Dict[str, List[float]],
-                                                                               tmp_path: Path) -> None:
+def test_each_runs_week_1_is_published_as_observed_and_beside_its_forecast_once_its_seven_days_are_in(
+        published: Dict[str, List[float]], tmp_path: Path) -> None:
     """
-    A run's week 1 is the seven days ending on its week 1 date; their mean is published once, from any inputs folder.
+    A run's week 1 is the seven days ending on its week 1 date; their mean, and the forecast minus it, are published once.
 
-    The folder here ends a day late, so its last seven days are not that week. The newest run's week 1 is not over.
+    The inputs folder ends a day late, so its last seven days are not that week. The newest run's week 1 is not over.
+    The oldest run's difference is already in GeoServer, so nothing of it is published again.
     """
-    for week1 in ("2023-12-18", "2023-12-25", "2024-01-01"):
-        (tmp_path / f"sic_forecast_8w_{week1}.nc").touch()
+    for weeks_back in (2, 1, 0):
+        sic_to_nc.forecast_to_nc(encoded_forecast(), model_inputs().assign_coords(
+            time=INPUT_TIMES - pd.Timedelta(weeks=weeks_back)), tmp_path)
     inputs_folder(tmp_path / "inputs", "2023-12-26")
-    published["sic_observed_2023-12-18"] = []
+    published["sic_diff_2023-12-18"] = []
     nsidc_path = nsidc_mask(tmp_path / "nsidc.nc", 1.0, np.array([(10.0, 10.0, -41.0, -41.0)]))
 
     importlib.import_module(SERVE_MODEL).add_observed_to_geoserver(tmp_path, tmp_path / "inputs", nsidc_path)
 
-    assert list(published) == ["sic_observed_2023-12-18", "sic_observed_2023-12-25"]
-    assert published["sic_observed_2023-12-18"] == []
+    assert list(published) == ["sic_diff_2023-12-18", "sic_observed_2023-12-25", "sic_diff_2023-12-25"]
     assert published["sic_observed_2023-12-25"][0] == 255
+    assert published["sic_diff_2023-12-25"][0] == sic_to_nc.DIFF_NODATA
     # 19..25 December are days 2 to 8 of the folder: mean day 5. Whole percents, like the runs' layers.
-    np.testing.assert_allclose(published["sic_observed_2023-12-25"][1], np.floor((0.25 + node(30, -42.0) * 1e-4) * 100), atol=1)
+    observed = 0.25 + node(30, -42.0) * 1e-4
+    np.testing.assert_allclose(published["sic_observed_2023-12-25"][1], np.floor(observed * 100), atol=1)
+    # Forecast week 1 minus observed, in percentage points. The blend moves each value a little.
+    week1 = encoded_forecast().astype("float32")[node(30, -42.0), 0]
+    np.testing.assert_allclose(published["sic_diff_2023-12-25"][1], (week1 - observed) * 100, atol=1)
