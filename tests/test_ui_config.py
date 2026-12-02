@@ -62,7 +62,6 @@ def test_sea_ice_forecast_process_is_listed() -> None:
     }, {
         "type": "terria-reference",
         "name": "Sea ice forecast runs, by date",
-        "description": group[0]["members"][1]["description"],
         "url": "$BACKEND_URL/sea-ice-forecast-runs.json",
         "isGroup": True,
     }]

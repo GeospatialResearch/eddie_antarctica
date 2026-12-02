@@ -68,7 +68,8 @@ def add_runs_to_geoserver(directory: pathlib.Path, nsidc_path: pathlib.Path) -> 
     They are kept as whole percents (``sic_to_nc.percent_gtiff``), so a year of runs fits in a few hundred MB.
 
     A run is skipped when its last week's layer is already in GeoServer: that layer is published last. A run that
-    can't be read is logged and skipped, so it doesn't hold back the runs after it.
+    can't be read is logged and skipped, so it doesn't hold back the runs after it. Values are whole percent (0 to 100),
+     rounded down. The full-precision forecast is in the point chart.
 
     Parameters
     ----------
