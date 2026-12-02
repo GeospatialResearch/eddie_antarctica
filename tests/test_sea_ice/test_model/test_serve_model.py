@@ -168,10 +168,11 @@ def inputs_folder(inputs_dir: Path, last_day: str) -> Path:
 def test_each_runs_week_1_is_published_as_observed_and_beside_its_forecast_once_its_seven_days_are_in(
         published: Dict[str, List[float]], tmp_path: Path) -> None:
     """
-    A run's week 1 is the seven days ending on its week 1 date; their mean, and the forecast minus it, are published once.
+    A run's week 1 is the seven days ending on its week 1 date; their mean, the forecast minus it and that forecast are
+    published once.
 
     The inputs folder ends a day late, so its last seven days are not that week. The newest run's week 1 is not over.
-    The oldest run's difference is already in GeoServer, so nothing of it is published again.
+    The oldest run's 1° forecast, published last, is already in GeoServer, so nothing of it is published again.
     """
     for weeks_back in (2, 1, 0):
         sic_to_nc.forecast_to_nc(encoded_forecast(), model_inputs().assign_coords(
@@ -180,12 +181,13 @@ def test_each_runs_week_1_is_published_as_observed_and_beside_its_forecast_once_
     (tmp_path / "inputs" / "raw" / "nsidc").mkdir(parents=True)
     for day in pd.date_range("2023-12-13", "2023-12-26"):  # NSIDC's own files: 0.3 everywhere, as measured
         cdr_file(tmp_path / "inputs" / "raw" / "nsidc", f"{day:%Y-%m-%d}", np.full((XY.size, XY.size), 0.3))
-    published["sic_diff_2023-12-18"] = []
+    published["sic_cells_2023-12-18"] = []
     nsidc_path = nsidc_mask(tmp_path / "nsidc.nc", 1.0, np.array([(10.0, 10.0, -41.0, -41.0)]))
 
     importlib.import_module(SERVE_MODEL).add_observed_to_geoserver(tmp_path, tmp_path / "inputs", nsidc_path)
 
-    assert list(published) == ["sic_diff_2023-12-18", "sic_observed_2023-12-25", "sic_diff_2023-12-25"]
+    assert list(published) == ["sic_cells_2023-12-18", "sic_observed_2023-12-25", "sic_diff_2023-12-25",
+                               "sic_cells_2023-12-25"]
     assert published["sic_diff_2023-12-25"][0] == sic_to_nc.DIFF_NODATA
     # The observed layer is NSIDC's own week, whole percents like the runs' layers.
     assert published["sic_observed_2023-12-25"] == [255, 30]  # (10, -41) is off the test's NSIDC grid
@@ -194,3 +196,5 @@ def test_each_runs_week_1_is_published_as_observed_and_beside_its_forecast_once_
     observed = 0.25 + node(30, -42.0) * 1e-4
     week1 = encoded_forecast().astype("float32")[node(30, -42.0), 0]
     assert published["sic_diff_2023-12-25"][1] == np.round((week1 - np.float32(observed)) * 100)
+    # The forecast it subtracts from is published too, untouched but for the whole percents.
+    assert published["sic_cells_2023-12-25"][1] == np.floor(week1 * 100 + 1e-3)

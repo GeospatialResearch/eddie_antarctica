@@ -214,3 +214,19 @@ def test_a_run_whose_week_1_has_been_observed_shows_the_observed_week_and_the_fo
         "crs": "EPSG:4326",
     }]
     assert len(catalog["catalog"][1]["members"]) == 10
+
+
+def test_the_1_degree_forecast_the_difference_subtracts_follows_it(tmp_path: Path) -> None:
+    """Once published, the run's week 1 on the model's own cells sits right after the difference."""
+    (tmp_path / "sic_forecast_8w_2026-11-17.nc").touch()
+    os.utime(tmp_path / "sic_forecast_8w_2026-11-17.nc", (RUN_MTIME, RUN_MTIME))
+    published = ["sic_forecast_week8_2026-11-17", "sic_observed_2026-11-17", "sic_diff_2026-11-17",
+                 "sic_cells_2026-11-17"]
+
+    catalog = sea_ice_forecast_layer.runs_catalog(tmp_path, "http://gs:8088", published, tmp_path)
+    members = catalog["catalog"][0]["members"]
+
+    assert [member["layers"] for member in members[:4]] == [
+        "sic_observed_2026-11-17", "sic_diff_2026-11-17", "sic_cells_2026-11-17", "sic_forecast_week1_2026-11-17"]
+    assert members[2]["name"] == "Forecast on 1° cells (17/11/26)"
+    assert members[2]["styles"] == "sic_forecast_8w_percent"

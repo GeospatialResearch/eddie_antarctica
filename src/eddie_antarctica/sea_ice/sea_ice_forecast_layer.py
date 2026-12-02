@@ -128,6 +128,23 @@ def diff_layer_name(last_day: str) -> str:
     return f"sic_diff_{last_day}"
 
 
+def cells_layer_name(last_day: str) -> str:
+    """
+    Name the GeoServer layer for a forecast run's week 1 on the model's own 1° cells, the forecast its diff subtracts.
+
+    Parameters
+    ----------
+    last_day : str
+        The run's week 1 date, ``YYYY-MM-DD``: the last of the week's seven days.
+
+    Returns
+    -------
+    str
+        ``sic_cells_<last_day>``: whole percents, untouched model output with only land cut out.
+    """
+    return f"sic_cells_{last_day}"
+
+
 def nz_time(path: pathlib.Path) -> str:
     """
     Say when a file was written, in New Zealand time.
@@ -196,6 +213,10 @@ def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[st
             layers[:0] = [(f"Observed ({dates[0]:%d/%m/%y})", observed_layer_name(week1), PERCENT_STYLE, observed),
                           (f"Forecast minus observed ({dates[0]:%d/%m/%y})", diff_layer_name(week1), DIFF_STYLE,
                            diff)]
+            if cells_layer_name(week1) in published:
+                layers.insert(2, (f"Forecast on 1° cells ({dates[0]:%d/%m/%y})", cells_layer_name(week1),
+                                  PERCENT_STYLE, "This run's week 1 exactly as the model output it, on its 1° cells "
+                                  f"with only land cut out: the forecast the difference subtracts from. {ran}."))
         runs.append({"type": "group", "name": f"Forecast from {dates[0]:%d/%m/%y}", "description": ran, "members": [{
             "type": "wms",
             "name": name,
