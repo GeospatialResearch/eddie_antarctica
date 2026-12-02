@@ -78,7 +78,7 @@ def test_the_forecast_run_publishes_every_week_layer(published: Dict[str, List[f
 
     forecast = encoded_forecast().astype("float32")
     layers = [f"sic_forecast_week{week}{suffix}" for week in range(1, N_WEEKS + 1) for suffix in ("", "_raw")]
-    assert list(published) == layers + [f"sic_forecast_week{week}_2024-01-01" for week in range(1, N_WEEKS + 1)]
+    assert list(published) == layers
     assert np.isnan([published[layer][0] for layer in layers[::2]]).all()
     np.testing.assert_allclose([published[layer][1] for layer in layers[::2]], forecast[node(30, -42.0)], atol=2e-3)
     assert [published[layer] for layer in layers[1::2]] == [
@@ -92,10 +92,10 @@ def test_every_run_on_disk_gets_its_own_dated_layers(published: Dict[str, List[f
     nc_path = sic_to_nc.forecast_to_nc(encoded_forecast(), model_inputs(), tmp_path)
     nsidc_path = nsidc_mask(tmp_path / "nsidc.nc", 1.0, np.array([(10.0, 10.0, -41.0, -41.0)]))
 
-    importlib.import_module(SERVE_MODEL).add_forecast_to_geoserver(nc_path, nsidc_path)
+    importlib.import_module(SERVE_MODEL).add_runs_to_geoserver(nc_path.parent, nsidc_path)
 
     old_layers = [f"sic_forecast_week{week}_2023-12-25" for week in range(1, N_WEEKS + 1)]
-    assert list(published)[2 * N_WEEKS:] == old_layers + [
+    assert list(published) == old_layers + [
         f"sic_forecast_week{week}_2024-01-01" for week in range(1, N_WEEKS + 1)]
     # Kept as whole percents, 255 on land, to keep each layer small.
     assert [published[layer][0] for layer in old_layers] == [255] * N_WEEKS
@@ -112,7 +112,7 @@ def test_a_run_already_published_is_not_published_again(published: Dict[str, Lis
     nsidc_path = nsidc_mask(tmp_path / "nsidc.nc", 1.0, np.array([(10.0, 10.0, -41.0, -41.0)]))
     published[f"sic_forecast_week{N_WEEKS}_2023-12-25"] = []
 
-    importlib.import_module(SERVE_MODEL).add_forecast_to_geoserver(nc_path, nsidc_path)
+    importlib.import_module(SERVE_MODEL).add_runs_to_geoserver(nc_path.parent, nsidc_path)
 
     assert [layer for layer in published if layer.endswith("_2023-12-25")] == [f"sic_forecast_week{N_WEEKS}_2023-12-25"]
 
@@ -124,7 +124,7 @@ def test_an_unreadable_run_is_logged_and_the_runs_after_it_still_published(
     nc_path = sic_to_nc.forecast_to_nc(encoded_forecast(), model_inputs(), tmp_path)
     nsidc_path = nsidc_mask(tmp_path / "nsidc.nc", 1.0, np.array([(10.0, 10.0, -41.0, -41.0)]))
 
-    importlib.import_module(SERVE_MODEL).add_forecast_to_geoserver(nc_path, nsidc_path)
+    importlib.import_module(SERVE_MODEL).add_runs_to_geoserver(nc_path.parent, nsidc_path)
 
     assert f"sic_forecast_week{N_WEEKS}_2024-01-01" in published
     assert "sic_forecast_week1_2023-12-18" not in published

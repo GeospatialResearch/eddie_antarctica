@@ -16,6 +16,7 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """Tests for the sea ice forecast WPS process's catalog member and the forecast runs catalog."""
 import json
+import os
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -85,6 +86,11 @@ def test_a_runs_layers_are_named_for_its_week_1_date() -> None:
     assert sea_ice_forecast_layer.run_layer_name(3, "2026-11-24") == "sic_forecast_week3_2026-11-24"
 
 
+# 20:14:05 UTC on 01/12/2026, which is 09:14:05 AM on 02/12/2026 in New Zealand (NZDT).
+RUN_MTIME = 1796156045
+RAN = "This forecast was run on 02/12/2026 at 09:14:05 AM"
+
+
 def run_group(week1: str, dates: List[str]) -> Dict[str, Any]:
     """
     Spell out one run's expected group.
@@ -101,10 +107,11 @@ def run_group(week1: str, dates: List[str]) -> Dict[str, Any]:
     Dict[str, Any]
         The Terria group.
     """
-    return {"type": "group", "name": f"Forecast from {dates[0]}", "members": [{
+    return {"type": "group", "name": f"Forecast from {dates[0]}", "description": RAN, "members": [{
         "type": "wms",
-        "name": f"Week {week} ({date})",
-        "url": "http://gs:8088/geoserver/static_files/wms",
+        "name": f"Sea Ice Forecast on {date}",
+        "description": RAN,
+        "url": f"http://gs:8088/geoserver/static_files/sic_forecast_week{week}_{week1}/wms",
         "layers": f"sic_forecast_week{week}_{week1}",
         "styles": "sic_forecast_8w_percent",
         "crs": "EPSG:4326",
@@ -115,6 +122,7 @@ def test_runs_catalog_lists_every_published_run_newest_first_each_by_its_own_dat
     """Each run is headed by its week 1 date and numbers its own weeks; a skipped week leaves a gap; nothing charts."""
     for week1 in ("2026-11-03", "2026-11-17", "2026-11-24"):
         (tmp_path / f"sic_forecast_8w_{week1}.nc").touch()
+        os.utime(tmp_path / f"sic_forecast_8w_{week1}.nc", (RUN_MTIME, RUN_MTIME))
     published = [f"sic_forecast_week8_{week1}" for week1 in ("2026-11-03", "2026-11-17", "2026-11-24")]
 
     catalog = sea_ice_forecast_layer.runs_catalog(tmp_path, "http://gs:8088", published)
@@ -127,6 +135,18 @@ def test_runs_catalog_lists_every_published_run_newest_first_each_by_its_own_dat
         run_group("2026-11-03", ["03/11/26", "10/11/26", "17/11/26", "24/11/26", "01/12/26", "08/12/26", "15/12/26",
                                  "22/12/26"]),
     ]}
+
+
+def test_a_run_says_when_it_was_run_in_new_zealand_time(tmp_path: Path) -> None:
+    """The run's group and every week say when its file was written, in New Zealand winter time with AM/PM."""
+    path = tmp_path / "sic_forecast_8w_2026-11-24.nc"
+    path.touch()
+    os.utime(path, (1782893645, 1782893645))  # 08:14:05 UTC on 01/07/2026, NZST (+12)
+
+    run, = sea_ice_forecast_layer.runs_catalog(tmp_path, "http://gs:8088", ["sic_forecast_week8_2026-11-24"])["catalog"]
+
+    ran = "This forecast was run on 01/07/2026 at 08:14:05 PM"
+    assert {run["description"]} | {member["description"] for member in run["members"]} == {ran}
 
 
 def test_runs_catalog_leaves_out_runs_not_yet_published(tmp_path: Path) -> None:

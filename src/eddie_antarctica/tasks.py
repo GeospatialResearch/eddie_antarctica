@@ -64,7 +64,9 @@ def on_startup(sender: Consumer, **_kwargs: None) -> None:  # pylint: disable=mi
         aoi_wkt = gpd.read_file("selected_polygon.geojson").to_crs(4326).geometry[0].wkt
         # Send a task to initialise this area of interest.
         # No instruction file: no base data to download, but the core still sets up its tables and GeoServer.
-        sender.app.send_task("eddie.tasks.add_base_data_to_db", args=[aoi_wkt, None], connection=conn)
+        # Then any forecast run on disk not yet in GeoServer is published, with no need to wait for a new forecast.
+        sender.app.send_task("eddie.tasks.add_base_data_to_db", args=[aoi_wkt, None], connection=conn,
+                             link=publish_sea_ice_runs.si())
 
 
 @app.task(base=OnFailureStateTask)
@@ -97,7 +99,15 @@ def forecast_sea_ice(inputs_path: str) -> str:
     """
     nc_path = sic_gnn_model.main(pathlib.Path(inputs_path), EnvVariable.SIC_MODEL_DIR, EnvVariable.FORECAST_NETCDF_DIR)
     serve_model.add_forecast_to_geoserver(nc_path, EnvVariable.SIC_MODEL_DIR / land_mask_from_nsidc.FILE_NAME)
+    publish_sea_ice_runs()
     return nc_path.as_posix()
+
+
+@app.task(base=OnFailureStateTask)
+def publish_sea_ice_runs() -> None:
+    """Publish every forecast run on disk that GeoServer doesn't hold yet. Runs no model."""
+    serve_model.add_runs_to_geoserver(EnvVariable.FORECAST_NETCDF_DIR,
+                                      EnvVariable.SIC_MODEL_DIR / land_mask_from_nsidc.FILE_NAME)
 
 
 @app.task(base=OnFailureStateTask)

@@ -5,8 +5,10 @@ Each forecast run publishes every week as its own stable layer (``serve_model``)
 week's date and points Terria at that layer: nothing is drawn per request, and the layer is always the newest forecast.
 ``runs_catalog`` lists every kept run by its own dates, for the catalog's runs folder.
 """
+import datetime
 import json
 import pathlib
+import zoneinfo
 from typing import Any, Dict, List, Tuple, Union
 
 import pandas as pd
@@ -106,7 +108,9 @@ def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[st
     -------
     Dict[str, Any]
         ``{"catalog": [...]}``: one group per run, newest first, headed by its week 1 date and holding its smoothed
-        week layers, each named with the date it is valid on.
+        week layers, each named with the date it is valid on. The group and its layers say when the run's file was
+        written, in New Zealand time. Each layer has its own WMS address, so Terria reads one layer's capabilities,
+        not the whole, ever-growing workspace's.
     """
     runs = []
     forecasts = directory.glob(sic_data_from_nc.FORECAST_GLOB)
@@ -115,10 +119,13 @@ def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[st
         if run_layer_name(n_weeks, week1) not in published:
             continue
         dates = pd.date_range(week1, periods=n_weeks, freq=sic_to_nc.FORECAST_STEP)
-        runs.append({"type": "group", "name": f"Forecast from {dates[0]:%d/%m/%y}", "members": [{
+        ran = datetime.datetime.fromtimestamp(forecast.stat().st_mtime, zoneinfo.ZoneInfo("Pacific/Auckland"))
+        ran = f"This forecast was run on {ran:%d/%m/%Y at %I:%M:%S %p}"
+        runs.append({"type": "group", "name": f"Forecast from {dates[0]:%d/%m/%y}", "description": ran, "members": [{
             "type": "wms",
-            "name": f"Week {week} ({date:%d/%m/%y})",
-            "url": f"{geoserver_url}/geoserver/static_files/wms",
+            "name": f"Sea Ice Forecast on {date:%d/%m/%y}",
+            "description": ran,
+            "url": f"{geoserver_url}/geoserver/static_files/{run_layer_name(week, week1)}/wms",
             "layers": run_layer_name(week, week1),
             "styles": PERCENT_STYLE,
             "crs": "EPSG:4326",

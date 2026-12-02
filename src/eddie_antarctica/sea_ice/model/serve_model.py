@@ -40,8 +40,7 @@ def add_forecast_to_geoserver(nc_path: pathlib.Path, nsidc_path: pathlib.Path) -
     Publish each forecast week as two layers (``sea_ice_forecast_layer.layer_name``), which Run Analysis shows.
 
     The raw layer is the model output as it is. The other blends between the model's sea cells and has the land
-    cut out of it. Then every run beside it that GeoServer does not hold yet, this one included, is published by its
-    own dates (``add_runs_to_geoserver``).
+    cut out of it.
 
     Parameters
     ----------
@@ -60,7 +59,6 @@ def add_forecast_to_geoserver(nc_path: pathlib.Path, nsidc_path: pathlib.Path) -
             raw = sic_to_nc.nc_to_gtiff(nc_path, pathlib.Path(tmp_dir) / f"{layer_name(week, raw=True)}.tif", week - 1)
             for gtiff in (smooth, raw):
                 geoserver.add_gtiff_to_geoserver(gtiff, geoserver.Workspaces.STATIC_FILES_WORKSPACE, gtiff.stem)
-    add_runs_to_geoserver(nc_path.parent, nsidc_path)
 
 
 def add_runs_to_geoserver(directory: pathlib.Path, nsidc_path: pathlib.Path) -> None:
