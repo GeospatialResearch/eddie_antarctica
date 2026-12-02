@@ -198,8 +198,8 @@ def test_a_run_whose_week_1_has_been_observed_shows_the_observed_week_and_the_fo
         "type": "wms",
         "name": "Forecast minus observed (17/11/26)",
         "description": "This run's forecast for the week ending 17/11/2026 minus what was observed, on the model's "
-                       "1° cells (NSIDC regridded as the model sees it), in percentage points: red where the forecast "
-                       f"had too much ice, blue where it had too little, clear within 5 points. {RAN}.{downloaded}",
+                       "1° cells (NSIDC regridded as the model sees it), in percentage points: blue where the forecast "
+                       f"had too much ice, red where it had too little, clear within 5 points. {RAN}.{downloaded}",
         "url": "http://gs:8088/geoserver/static_files/sic_diff_2026-11-17/wms",
         "layers": "sic_diff_2026-11-17",
         "styles": "sic_forecast_diff",

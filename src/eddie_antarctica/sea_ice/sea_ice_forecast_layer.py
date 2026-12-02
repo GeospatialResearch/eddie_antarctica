@@ -190,8 +190,8 @@ def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[st
                         "its 7 daily sea ice concentrations on NSIDC's own 25 km grid, exactly as measured, coloured "
                         f"like the forecast to compare with this run's week 1.{downloaded}")
             diff = (f"This run's forecast for the week ending {dates[0]:%d/%m/%Y} minus what was observed, on the "
-                    "model's 1° cells (NSIDC regridded as the model sees it), in percentage points: red where the "
-                    "forecast had too much ice, blue where it had too little, clear within 5 points. "
+                    "model's 1° cells (NSIDC regridded as the model sees it), in percentage points: blue where the "
+                    "forecast had too much ice, red where it had too little, clear within 5 points. "
                     f"{ran}.{downloaded}")
             layers[:0] = [(f"Observed ({dates[0]:%d/%m/%y})", observed_layer_name(week1), PERCENT_STYLE, observed),
                           (f"Forecast minus observed ({dates[0]:%d/%m/%y})", diff_layer_name(week1), DIFF_STYLE,
