@@ -174,10 +174,10 @@ def test_a_run_whose_week_1_has_been_observed_shows_the_observed_week_and_the_fo
         os.utime(tmp_path / f"sic_forecast_8w_{week1}.nc", (RUN_MTIME, RUN_MTIME))
     published = ["sic_forecast_week8_2026-11-17", "sic_forecast_week8_2026-11-24", "sic_observed_2026-11-17",
                  "sic_diff_2026-11-17"]
-    for folder in ("sic_inputs_2026-11-10", "sic_inputs_2026-11-24"):  # the 24th holds the 17th's week
-        (tmp_path / folder).mkdir()
-        (tmp_path / folder / "sea_ice_concentration.nc").touch()
-    os.utime(tmp_path / "sic_inputs_2026-11-24" / "sea_ice_concentration.nc", (RUN_MTIME, RUN_MTIME))
+    (tmp_path / "raw" / "nsidc").mkdir(parents=True)
+    for day in ("20261116", "20261117"):  # the week's last day says when it was downloaded
+        (tmp_path / "raw" / "nsidc" / f"sic_pss25_{day}_F17_icdr_v04r00.nc").touch()
+    os.utime(tmp_path / "raw" / "nsidc" / "sic_pss25_20261117_F17_icdr_v04r00.nc", (RUN_MTIME, RUN_MTIME))
 
     catalog = sea_ice_forecast_layer.runs_catalog(tmp_path, "http://gs:8088", published, tmp_path)
 
@@ -188,8 +188,8 @@ def test_a_run_whose_week_1_has_been_observed_shows_the_observed_week_and_the_fo
         "type": "wms",
         "name": "Observed (17/11/26)",
         "description": "What the NSIDC satellites measured in the week ending 17/11/2026: the average of its 7 daily "
-                       "sea ice concentrations on the model's 1° cells, as measured and not smoothed, coloured like "
-                       f"the forecast to compare with this run's week 1.{downloaded}",
+                       "sea ice concentrations on NSIDC's own 25 km grid, exactly as measured, coloured like the "
+                       f"forecast to compare with this run's week 1.{downloaded}",
         "url": "http://gs:8088/geoserver/static_files/sic_observed_2026-11-17/wms",
         "layers": "sic_observed_2026-11-17",
         "styles": "sic_forecast_8w_percent",
@@ -197,9 +197,9 @@ def test_a_run_whose_week_1_has_been_observed_shows_the_observed_week_and_the_fo
     }, {
         "type": "wms",
         "name": "Forecast minus observed (17/11/26)",
-        "description": "This run's forecast for the week ending 17/11/2026 minus what was observed, cell by cell "
-                       "in percentage points: red where the forecast had too much ice, blue where it had too little, "
-                       f"clear within 5 points. {RAN}.{downloaded}",
+        "description": "This run's forecast for the week ending 17/11/2026 minus what was observed, on the model's "
+                       "1° cells (NSIDC regridded as the model sees it), in percentage points: red where the forecast "
+                       f"had too much ice, blue where it had too little, clear within 5 points. {RAN}.{downloaded}",
         "url": "http://gs:8088/geoserver/static_files/sic_diff_2026-11-17/wms",
         "layers": "sic_diff_2026-11-17",
         "styles": "sic_forecast_diff",

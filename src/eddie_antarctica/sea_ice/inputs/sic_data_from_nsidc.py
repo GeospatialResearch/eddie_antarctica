@@ -26,12 +26,13 @@ import datetime
 import logging
 from pathlib import Path
 import re
-from typing import List, Sequence, Tuple
+from typing import List, Optional, Sequence, Tuple
 import urllib.request
 
 import numpy as np
 import pandas as pd
 import pyproj
+import rioxarray  # noqa: F401  # pylint: disable=unused-import  # registers .rio
 from scipy.interpolate import griddata
 import xarray as xr
 
@@ -185,6 +186,42 @@ def build_sic_series(files: Sequence[Path]) -> xr.DataArray:
         times.append(day)
     return xr.DataArray(np.stack(grids), dims=("time", "lat", "lon"), name="sea_ice_concentration",
                         coords={"time": times, "lat": MODEL_LAT, "lon": MODEL_LON}).sortby("time")
+
+
+def observed_week_gtiff(raw_dir: Path, last_day: str, gtiff_path: Path) -> Optional[Path]:
+    """
+    Write the mean of the seven daily NRT CDR files ending on ``last_day``, on their own 25 km grid, as measured.
+
+    Nothing is regridded or filled in: cells flagged as land, coast or pole hole (above 1) or missing are left out.
+
+    Parameters
+    ----------
+    raw_dir : pathlib.Path
+        Where ``daily_sic`` keeps the downloaded ``sic_pss25_YYYYMMDD_*.nc`` files.
+    last_day : str
+        The week's last day, ``YYYY-MM-DD``.
+    gtiff_path : pathlib.Path
+        Where to write the GeoTIFF.
+
+    Returns
+    -------
+    Optional[pathlib.Path]
+        ``gtiff_path``, concentration 0..1 in EPSG:3412 and NaN where nothing was measured; None while any of the seven
+        days' files is missing.
+    """
+    files = [next(iter(sorted(raw_dir.glob(f"sic_pss25_{day:%Y%m%d}_*.nc"))), None)
+             for day in pd.date_range(end=last_day, periods=7)]
+    if None in files:
+        return None
+    days = []
+    for path in files:
+        with xr.open_dataset(path) as dataset:
+            sic = dataset[NSIDC_CDR_VAR].isel(time=0, drop=True).load()
+        days.append(sic.where(sic <= 1.0))
+    week = xr.concat(days, dim="day").mean("day")
+    week.rio.set_spatial_dims(x_dim="x", y_dim="y").rio.write_crs("EPSG:3412").rio.write_nodata(np.nan).rio.to_raster(
+        gtiff_path, compress="LZW")
+    return gtiff_path
 
 
 def daily_sic(start: datetime.date, end: datetime.date, raw_dir: Path) -> xr.DataArray:

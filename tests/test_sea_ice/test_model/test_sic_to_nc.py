@@ -314,13 +314,14 @@ def test_cells_geotiff_keeps_each_model_cell_as_it_is_with_only_land_cut_out(tmp
 
 def test_percent_geotiff_rounds_down_so_no_value_changes_colour_band(tmp_path: Path) -> None:
     """The style's band bounds are whole percents, so rounding down keeps each value in its band; land is 255."""
-    values = np.array([[0.009, 0.149, 0.15, 0.995, 1.0, np.nan]], dtype="float32")
-    grid = xr.DataArray(values, dims=("y", "x"), coords={"y": [-41.0], "x": np.arange(6.0)}).rio.write_crs(4326)
+    # 0.3 and 0.57 are just under themselves in float32, as NSIDC's whole-percent observations are.
+    values = np.array([[0.009, 0.149, 0.15, 0.3, 0.57, 0.995, 1.0, np.nan]], dtype="float32")
+    grid = xr.DataArray(values, dims=("y", "x"), coords={"y": [-41.0], "x": np.arange(8.0)}).rio.write_crs(4326)
     grid.rio.to_raster(tmp_path / "week.tif")
 
     with rio.open(sic_to_nc.percent_gtiff(tmp_path / "week.tif")) as raster:
         assert (raster.dtypes[0], raster.nodata) == ("uint8", 255)
-        assert raster.read(1).tolist() == [[0, 14, 15, 99, 100, 255]]
+        assert raster.read(1).tolist() == [[0, 14, 15, 30, 57, 99, 100, 255]]
 
 
 def test_difference_geotiff_is_forecast_minus_observed_in_percentage_points(tmp_path: Path) -> None:

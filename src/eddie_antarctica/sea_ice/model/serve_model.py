@@ -30,6 +30,7 @@ import pandas as pd
 import xarray as xr
 
 from eddie import geoserver
+from eddie_antarctica.sea_ice.inputs import sic_data_from_nsidc
 from eddie_antarctica.sea_ice.model import sic_data_from_nc, sic_gnn_model, sic_to_nc
 from eddie_antarctica.sea_ice.sea_ice_forecast_layer import (
     diff_layer_name, forecast_run, layer_name, observed_layer_name, run_layer_name)
@@ -101,20 +102,20 @@ def add_observed_to_geoserver(forecast_dir: pathlib.Path, inputs_dir: pathlib.Pa
     """
     Publish each forecast run's week 1 as it was observed (``observed_layer_name``) and the forecast minus it, once.
 
-    The observed week is kept on the model's 1° cells as measured, not blended (``sic_to_nc.cells_gtiff``), and the
-    difference (``diff_layer_name``) is taken against the forecast's own week 1 cells, so neither is smoothed. The
-    difference is published last.
-    Week 1 is the seven days ending on its date. Their daily concentration is read from the first kept inputs folder
-    that holds all seven, so it is found however the inputs' days fall. A run whose week 1 isn't over yet waits.
+    Week 1 is the seven days ending on its date. The observed layer is their mean on NSIDC's own 25 km grid, as
+    measured (``sic_data_from_nsidc.observed_week_gtiff``); GeoServer reprojects it for display. The difference
+    (``diff_layer_name``) needs one grid for both, so it is the forecast's own week 1 cells minus the same days as the
+    model sees them, regridded to 1°, read from the first kept inputs folder that holds all seven. Neither is smoothed.
+    The difference is published last. A run whose week 1 isn't over yet waits.
 
     Parameters
     ----------
     forecast_dir : pathlib.Path
         Where the weekly forecast task writes its NetCDF files.
     inputs_dir : pathlib.Path
-        Where the weekly inputs task writes its ``sic_inputs_<last day>/`` folders.
+        Where the weekly inputs task writes its ``sic_inputs_<last day>/`` folders and keeps the raw NSIDC files.
     nsidc_path : pathlib.Path
-        The NSIDC-0780 file ``sic_to_nc.cells_gtiff`` cuts the land out of the layers with.
+        The NSIDC-0780 file ``sic_to_nc.cells_gtiff`` cuts the land out of the difference with.
     """
     workspace = geoserver.Workspaces.STATIC_FILES_WORKSPACE
     published = set(geoserver.raster_layers.get_workspace_raster_layers(workspace))
@@ -125,6 +126,15 @@ def add_observed_to_geoserver(forecast_dir: pathlib.Path, inputs_dir: pathlib.Pa
             name = observed_layer_name(week1)
             if diff_layer_name(week1) in published:
                 continue
+            try:
+                observed = sic_data_from_nsidc.observed_week_gtiff(inputs_dir / "raw" / "nsidc", week1,
+                                                                   pathlib.Path(tmp_dir) / f"{name}.tif")
+            except (OSError, ValueError):
+                log.warning("Observed sea ice for %s not published", week1, exc_info=True)
+                continue
+            if observed is None:
+                continue
+            observed = sic_to_nc.percent_gtiff(observed)
             for folder in (f for f in folders if f.name.removeprefix("sic_inputs_") >= week1):
                 try:
                     with xr.open_dataset(folder / sic_gnn_model.LABEL_FILE) as inputs:
@@ -135,13 +145,13 @@ def add_observed_to_geoserver(forecast_dir: pathlib.Path, inputs_dir: pathlib.Pa
                         if days.sizes["time"] < 7:
                             continue
                         week = days.mean("time").expand_dims(time=[end]).rename(sic_to_nc.VARIABLE)
-                        observed_nc = sic_to_nc.to_cf_netcdf(week, pathlib.Path(tmp_dir) / f"{name}.nc")
-                    observed = sic_to_nc.cells_gtiff(observed_nc, observed_nc.with_suffix(".tif"), 0, nsidc_path)
+                        observed_nc = sic_to_nc.to_cf_netcdf(week, pathlib.Path(tmp_dir) / "observed_1deg.nc")
+                    observed_cells = sic_to_nc.cells_gtiff(observed_nc, observed_nc.with_suffix(".tif"), 0, nsidc_path)
                     forecast_week1 = sic_to_nc.cells_gtiff(forecast, pathlib.Path(tmp_dir) / "week1.tif", 0,
                                                            nsidc_path)
-                    diff = sic_to_nc.difference_gtiff(forecast_week1, observed,
+                    diff = sic_to_nc.difference_gtiff(forecast_week1, observed_cells,
                                                       pathlib.Path(tmp_dir) / f"{diff_layer_name(week1)}.tif")
-                    for gtiff in (sic_to_nc.percent_gtiff(observed), diff):
+                    for gtiff in (observed, diff):
                         geoserver.add_gtiff_to_geoserver(gtiff, workspace, gtiff.stem)
                     break
                 except (OSError, ValueError):

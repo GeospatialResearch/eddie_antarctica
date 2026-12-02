@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Tuple, Union
 import pandas as pd
 import xarray as xr
 
-from eddie_antarctica.sea_ice.model import sic_data_from_nc, sic_gnn_model, sic_to_nc
+from eddie_antarctica.sea_ice.model import sic_data_from_nc, sic_to_nc
 from eddie_antarctica.sea_ice.sea_ice_enum import ChartMethod
 
 # The SLD every week's layer is drawn with, already in ``src/static/geo``.
@@ -160,8 +160,8 @@ def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[st
     published : List[str]
         The layer names GeoServer holds. A run is listed once its last week is, which ``serve_model`` publishes last.
     inputs_dir : pathlib.Path
-        Where the weekly inputs task writes its ``sic_inputs_<last day>/`` folders; an observed week was downloaded
-        in the first one ending on or after it.
+        Where the weekly inputs task keeps the raw NSIDC files, ``raw/nsidc/sic_pss25_YYYYMMDD_*.nc``; an observed
+        week was downloaded when its last day's file was written.
 
     Returns
     -------
@@ -184,15 +184,15 @@ def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[st
         layers = [(f"Sea Ice Forecast on {date:%d/%m/%y}", run_layer_name(week, week1), PERCENT_STYLE, ran)
                   for week, date in enumerate(dates, 1)]
         if diff_layer_name(week1) in published:
-            label = next((folder / sic_gnn_model.LABEL_FILE for folder in sorted(inputs_dir.glob("sic_inputs_*"))
-                          if folder.name.removeprefix("sic_inputs_") >= week1), None)
-            downloaded = f" Observed data downloaded on {nz_time(label)}." if label and label.exists() else ""
+            last_day = next(iter(sorted(inputs_dir.glob(f"raw/nsidc/sic_pss25_{week1.replace('-', '')}_*.nc"))), None)
+            downloaded = f" Observed data downloaded on {nz_time(last_day)}." if last_day else ""
             observed = (f"What the NSIDC satellites measured in the week ending {dates[0]:%d/%m/%Y}: the average of "
-                        "its 7 daily sea ice concentrations on the model's 1° cells, as measured and not smoothed, "
-                        f"coloured like the forecast to compare with this run's week 1.{downloaded}")
-            diff = (f"This run's forecast for the week ending {dates[0]:%d/%m/%Y} minus what was observed, cell by "
-                    "cell in percentage points: red where the forecast had too much ice, blue where it had too "
-                    f"little, clear within 5 points. {ran}.{downloaded}")
+                        "its 7 daily sea ice concentrations on NSIDC's own 25 km grid, exactly as measured, coloured "
+                        f"like the forecast to compare with this run's week 1.{downloaded}")
+            diff = (f"This run's forecast for the week ending {dates[0]:%d/%m/%Y} minus what was observed, on the "
+                    "model's 1° cells (NSIDC regridded as the model sees it), in percentage points: red where the "
+                    "forecast had too much ice, blue where it had too little, clear within 5 points. "
+                    f"{ran}.{downloaded}")
             layers[:0] = [(f"Observed ({dates[0]:%d/%m/%y})", observed_layer_name(week1), PERCENT_STYLE, observed),
                           (f"Forecast minus observed ({dates[0]:%d/%m/%y})", diff_layer_name(week1), DIFF_STYLE,
                            diff)]

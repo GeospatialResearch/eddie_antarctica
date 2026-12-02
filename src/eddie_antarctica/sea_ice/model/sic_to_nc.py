@@ -271,7 +271,8 @@ def percent_gtiff(gtiff_path: pathlib.Path) -> pathlib.Path:
     """
     with rioxarray.open_rasterio(gtiff_path, masked=True) as grid:
         # Rounded down, a value is in the same colour band of the style as before: its bounds are whole percents.
-        percent = np.floor(grid.load() * 100).fillna(PERCENT_NODATA).astype("uint8")
+        # The nudge keeps a whole percent stored just under itself in float32 (0.3 is 0.29999998) from dropping one.
+        percent = np.floor(grid.load() * 100 + 1e-3).fillna(PERCENT_NODATA).astype("uint8")
     percent.encoding.clear()
     percent.rio.write_nodata(PERCENT_NODATA, inplace=True).rio.to_raster(gtiff_path, compress="DEFLATE", predictor=2)
     return gtiff_path
