@@ -101,7 +101,9 @@ def add_observed_to_geoserver(forecast_dir: pathlib.Path, inputs_dir: pathlib.Pa
     """
     Publish each forecast run's week 1 as it was observed (``observed_layer_name``) and the forecast minus it, once.
 
-    The observed week is blended like a forecast week; the difference (``diff_layer_name``) is published last.
+    The observed week is kept on the model's 1° cells as measured, not blended (``sic_to_nc.cells_gtiff``), and the
+    difference (``diff_layer_name``) is taken against the forecast's own week 1 cells, so neither is smoothed. The
+    difference is published last.
     Week 1 is the seven days ending on its date. Their daily concentration is read from the first kept inputs folder
     that holds all seven, so it is found however the inputs' days fall. A run whose week 1 isn't over yet waits.
 
@@ -112,7 +114,7 @@ def add_observed_to_geoserver(forecast_dir: pathlib.Path, inputs_dir: pathlib.Pa
     inputs_dir : pathlib.Path
         Where the weekly inputs task writes its ``sic_inputs_<last day>/`` folders.
     nsidc_path : pathlib.Path
-        The NSIDC-0780 file ``sic_to_nc.display_gtiff`` cuts the layers with.
+        The NSIDC-0780 file ``sic_to_nc.cells_gtiff`` cuts the land out of the layers with.
     """
     workspace = geoserver.Workspaces.STATIC_FILES_WORKSPACE
     published = set(geoserver.raster_layers.get_workspace_raster_layers(workspace))
@@ -134,9 +136,9 @@ def add_observed_to_geoserver(forecast_dir: pathlib.Path, inputs_dir: pathlib.Pa
                             continue
                         week = days.mean("time").expand_dims(time=[end]).rename(sic_to_nc.VARIABLE)
                         observed_nc = sic_to_nc.to_cf_netcdf(week, pathlib.Path(tmp_dir) / f"{name}.nc")
-                    observed = sic_to_nc.display_gtiff(observed_nc, observed_nc.with_suffix(".tif"), 0, nsidc_path)
-                    forecast_week1 = sic_to_nc.display_gtiff(forecast, pathlib.Path(tmp_dir) / "week1.tif", 0,
-                                                             nsidc_path)
+                    observed = sic_to_nc.cells_gtiff(observed_nc, observed_nc.with_suffix(".tif"), 0, nsidc_path)
+                    forecast_week1 = sic_to_nc.cells_gtiff(forecast, pathlib.Path(tmp_dir) / "week1.tif", 0,
+                                                           nsidc_path)
                     diff = sic_to_nc.difference_gtiff(forecast_week1, observed,
                                                       pathlib.Path(tmp_dir) / f"{diff_layer_name(week1)}.tif")
                     for gtiff in (sic_to_nc.percent_gtiff(observed), diff):

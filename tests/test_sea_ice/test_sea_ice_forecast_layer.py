@@ -188,8 +188,8 @@ def test_a_run_whose_week_1_has_been_observed_shows_the_observed_week_and_the_fo
         "type": "wms",
         "name": "Observed (17/11/26)",
         "description": "What the NSIDC satellites measured in the week ending 17/11/2026: the average of its 7 daily "
-                       "sea ice concentrations, smoothed and coloured like the forecast to compare with this run's "
-                       f"week 1.{downloaded}",
+                       "sea ice concentrations on the model's 1° cells, as measured and not smoothed, coloured like "
+                       f"the forecast to compare with this run's week 1.{downloaded}",
         "url": "http://gs:8088/geoserver/static_files/sic_observed_2026-11-17/wms",
         "layers": "sic_observed_2026-11-17",
         "styles": "sic_forecast_8w_percent",
@@ -197,9 +197,9 @@ def test_a_run_whose_week_1_has_been_observed_shows_the_observed_week_and_the_fo
     }, {
         "type": "wms",
         "name": "Forecast minus observed (17/11/26)",
-        "description": "This run's forecast for the week ending 17/11/2026 minus what was observed, in percentage "
-                       "points: red where the forecast had too much ice, blue where it had too little, clear within 5 "
-                       f"points. {RAN}.{downloaded}",
+        "description": "This run's forecast for the week ending 17/11/2026 minus what was observed, cell by cell "
+                       "in percentage points: red where the forecast had too much ice, blue where it had too little, "
+                       f"clear within 5 points. {RAN}.{downloaded}",
         "url": "http://gs:8088/geoserver/static_files/sic_diff_2026-11-17/wms",
         "layers": "sic_diff_2026-11-17",
         "styles": "sic_forecast_diff",

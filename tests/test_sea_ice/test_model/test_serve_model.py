@@ -181,7 +181,7 @@ def test_each_runs_week_1_is_published_as_observed_and_beside_its_forecast_once_
     assert published["sic_diff_2023-12-25"][0] == sic_to_nc.DIFF_NODATA
     # 19..25 December are days 2 to 8 of the folder: mean day 5. Whole percents, like the runs' layers.
     observed = 0.25 + node(30, -42.0) * 1e-4
-    np.testing.assert_allclose(published["sic_observed_2023-12-25"][1], np.floor(observed * 100), atol=1)
-    # Forecast week 1 minus observed, in percentage points. The blend moves each value a little.
+    assert published["sic_observed_2023-12-25"][1] == np.floor(np.float32(observed) * 100)
+    # Forecast week 1 minus observed, in percentage points, cell by cell: neither is blended.
     week1 = encoded_forecast().astype("float32")[node(30, -42.0), 0]
-    np.testing.assert_allclose(published["sic_diff_2023-12-25"][1], (week1 - observed) * 100, atol=1)
+    assert published["sic_diff_2023-12-25"][1] == np.round((week1 - np.float32(observed)) * 100)

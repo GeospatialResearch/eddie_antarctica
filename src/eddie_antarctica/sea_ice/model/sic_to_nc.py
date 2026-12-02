@@ -225,9 +225,38 @@ def display_gtiff(nc_path: pathlib.Path, gtiff_path: pathlib.Path, week: int, ns
     return gtiff_path
 
 
+def cells_gtiff(nc_path: pathlib.Path, gtiff_path: pathlib.Path, week: int, nsidc_path: pathlib.Path) -> pathlib.Path:
+    """
+    Write one week on the model's own 1° cells, values untouched, with only the land cells cut out.
+
+    Unlike ``display_gtiff`` nothing is blended or filled in, so observations are shown as they were measured.
+
+    Parameters
+    ----------
+    nc_path : pathlib.Path
+        A ``sic(time, lat, lon)`` in EPSG:4326, as ``nc_to_gtiff`` takes it.
+    gtiff_path : pathlib.Path
+        Where to write the GeoTIFF.
+    week : int
+        Index into ``time`` of the week to write.
+    nsidc_path : pathlib.Path
+        The NSIDC-0780 file whose land, lakes and ice shelves are cut out, as for ``display_gtiff``'s blend.
+
+    Returns
+    -------
+    pathlib.Path
+        The written GeoTIFF: 1° cells, NaN on land.
+    """
+    with rioxarray.open_rasterio(nc_to_gtiff(nc_path, gtiff_path, week), masked=True) as cells:
+        sea_cells = remove_land(cells.load(), nsidc_path, Resampling.average)
+    sea_cells.rio.to_raster(gtiff_path, compress="LZW")
+    return gtiff_path
+
+
 def percent_gtiff(gtiff_path: pathlib.Path) -> pathlib.Path:
     """
-    Rewrite a ``display_gtiff`` GeoTIFF as whole percents, about fifty times smaller, for layers kept for every run.
+    Rewrite a ``display_gtiff`` or ``cells_gtiff`` GeoTIFF as whole percents, about fifty times smaller, for layers
+    kept for every run.
 
     Parameters
     ----------
@@ -251,7 +280,7 @@ def percent_gtiff(gtiff_path: pathlib.Path) -> pathlib.Path:
 def difference_gtiff(forecast_gtiff: pathlib.Path, observed_gtiff: pathlib.Path,
                      gtiff_path: pathlib.Path) -> pathlib.Path:
     """
-    Write a forecast week minus what was observed that week, both ``display_gtiff`` GeoTIFFs on the same grid.
+    Write a forecast week minus what was observed that week, both GeoTIFFs on the same grid.
 
     Parameters
     ----------

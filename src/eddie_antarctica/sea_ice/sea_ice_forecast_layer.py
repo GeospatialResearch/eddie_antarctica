@@ -188,11 +188,11 @@ def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[st
                           if folder.name.removeprefix("sic_inputs_") >= week1), None)
             downloaded = f" Observed data downloaded on {nz_time(label)}." if label and label.exists() else ""
             observed = (f"What the NSIDC satellites measured in the week ending {dates[0]:%d/%m/%Y}: the average of "
-                        "its 7 daily sea ice concentrations, smoothed and coloured like the forecast to compare with "
-                        f"this run's week 1.{downloaded}")
-            diff = (f"This run's forecast for the week ending {dates[0]:%d/%m/%Y} minus what was observed, in "
-                    "percentage points: red where the forecast had too much ice, blue where it had too little, clear "
-                    f"within 5 points. {ran}.{downloaded}")
+                        "its 7 daily sea ice concentrations on the model's 1° cells, as measured and not smoothed, "
+                        f"coloured like the forecast to compare with this run's week 1.{downloaded}")
+            diff = (f"This run's forecast for the week ending {dates[0]:%d/%m/%Y} minus what was observed, cell by "
+                    "cell in percentage points: red where the forecast had too much ice, blue where it had too "
+                    f"little, clear within 5 points. {ran}.{downloaded}")
             layers[:0] = [(f"Observed ({dates[0]:%d/%m/%y})", observed_layer_name(week1), PERCENT_STYLE, observed),
                           (f"Forecast minus observed ({dates[0]:%d/%m/%y})", diff_layer_name(week1), DIFF_STYLE,
                            diff)]

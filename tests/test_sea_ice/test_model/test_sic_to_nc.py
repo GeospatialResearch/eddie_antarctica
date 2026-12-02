@@ -295,6 +295,23 @@ def test_smooth_display_geotiff_blends_sea_cells_only(tmp_path: Path) -> None:
     assert east_of_180 == pytest.approx(0.2)
 
 
+def test_cells_geotiff_keeps_each_model_cell_as_it_is_with_only_land_cut_out(tmp_path: Path) -> None:
+    """No blend and no fill: every sea cell keeps its own value, and a land cell is left out, not filled in."""
+    nc_path = sic_to_nc.forecast_to_nc(encoded_forecast(), model_inputs(), tmp_path)
+    mask_path = nsidc_mask(tmp_path / "nsidc.nc", 1.0, np.array([(10.0, 10.0, -42.0, -42.0)]))
+
+    tif_path = sic_to_nc.cells_gtiff(nc_path, tmp_path / "cells.tif", 0, mask_path)
+
+    week1 = encoded_forecast()[:, 0].astype("float32")
+    with rio.open(tif_path) as raster:
+        assert raster.res == (1.0, 1.0)
+        points = [(10.0, -42.0), (30.3, -42.0), (11.0, -42.0)]
+        land, sea, sea_beside_land = (value[0] for value in raster.sample(points))
+    assert np.isnan(land)
+    assert sea == week1[node(30, -42.0)]
+    assert sea_beside_land == week1[node(11, -42.0)]
+
+
 def test_percent_geotiff_rounds_down_so_no_value_changes_colour_band(tmp_path: Path) -> None:
     """The style's band bounds are whole percents, so rounding down keeps each value in its band; land is 255."""
     values = np.array([[0.009, 0.149, 0.15, 0.995, 1.0, np.nan]], dtype="float32")
