@@ -298,11 +298,22 @@ def difference_gtiff(forecast_gtiff: pathlib.Path, observed_gtiff: pathlib.Path,
         ``gtiff_path``: int16 percentage points, negative where the forecast had too little ice, ``DIFF_NODATA``
         where either is missing, drawn with ``sic_forecast_diff.sld``. Rounded from the full values, so it can be one
         point off the difference of the two rounded-down layers shown beside it.
+
+    Raises
+    ------
+    ValueError
+        If the two are not on the same cells.
     """
     with rioxarray.open_rasterio(forecast_gtiff, masked=True) as forecast, \
             rioxarray.open_rasterio(observed_gtiff, masked=True) as observed:
-        # Exact: a grid that drifted would otherwise leave an empty layer, which is never redone.
-        forecast, observed = xr.align(forecast.load(), observed.load(), join="exact")
+        forecast, observed = forecast.load(), observed.load()
+        # The same cells, to float rounding (the inputs and the forecast write their longitudes differently). A grid
+        # that really differs would leave an empty layer, which is never redone, so it fails here instead.
+        same_cells = forecast.shape == observed.shape and np.allclose(forecast.x, observed.x) and np.allclose(
+            forecast.y, observed.y)
+        if not same_cells:
+            raise ValueError(f"Forecast and observed grids differ: {forecast_gtiff.name}, {observed_gtiff.name}")
+        forecast, observed = xr.align(forecast, observed, join="override")
         diff = np.round((forecast - observed) * 100).fillna(DIFF_NODATA).astype("int16")
     diff.encoding.clear()
     diff.rio.write_nodata(DIFF_NODATA, inplace=True).rio.to_raster(gtiff_path, compress="DEFLATE", predictor=2)

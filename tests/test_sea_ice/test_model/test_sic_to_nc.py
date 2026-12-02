@@ -312,6 +312,15 @@ def test_cells_geotiff_keeps_each_model_cell_as_it_is_with_only_land_cut_out(tmp
     assert sea_beside_land == week1[node(11, -42.0)]
 
 
+def test_difference_geotiff_refuses_grids_that_really_differ(tmp_path: Path) -> None:
+    """A shifted grid would publish an empty layer that is never redone, so it fails and is retried instead."""
+    for name, x in (("forecast", np.arange(4.0)), ("observed", np.arange(4.0) + 0.5)):
+        xr.DataArray(np.full((2, 4), 0.5, dtype="float32"), dims=("y", "x"), coords={"y": [-41.0, -42.0], "x": x},
+                     ).rio.write_crs(4326).rio.to_raster(tmp_path / f"{name}.tif")
+    with pytest.raises(ValueError):
+        sic_to_nc.difference_gtiff(tmp_path / "forecast.tif", tmp_path / "observed.tif", tmp_path / "diff.tif")
+
+
 def test_percent_geotiff_rounds_down_so_no_value_changes_colour_band(tmp_path: Path) -> None:
     """The style's band bounds are whole percents, so rounding down keeps each value in its band; land is 255."""
     # 0.3 and 0.57 are just under themselves in float32, as NSIDC's whole-percent observations are.
@@ -326,13 +335,15 @@ def test_percent_geotiff_rounds_down_so_no_value_changes_colour_band(tmp_path: P
 
 def test_difference_geotiff_is_forecast_minus_observed_in_percentage_points(tmp_path: Path) -> None:
     """Negative where the forecast had too little ice, positive where too much; land in either is nodata."""
-    for name, values in (("forecast", [0.10, 0.75, 0.5, np.nan]), ("observed", [0.40, 0.70, np.nan, 0.5])):
-        grid = xr.DataArray(np.array([values], dtype="float32"), dims=("y", "x"),
-                            coords={"y": [-41.0], "x": np.arange(4.0)}).rio.write_crs(4326)
+    # The observed longitudes are a rounding error off the forecast's, as when the two files write them differently.
+    for name, values, x in (("forecast", [0.10, 0.75, 0.5, np.nan], np.arange(4.0)),
+                            ("observed", [0.40, 0.70, np.nan, 0.5], np.arange(4.0) + 1e-9)):
+        grid = xr.DataArray(np.array([values, values], dtype="float32"), dims=("y", "x"),
+                            coords={"y": [-41.0, -42.0], "x": x}).rio.write_crs(4326)
         grid.rio.to_raster(tmp_path / f"{name}.tif")
 
     diff = sic_to_nc.difference_gtiff(tmp_path / "forecast.tif", tmp_path / "observed.tif", tmp_path / "diff.tif")
 
     with rio.open(diff) as raster:
         assert (raster.dtypes[0], raster.nodata) == ("int16", sic_to_nc.DIFF_NODATA)
-        assert raster.read(1).tolist() == [[-30, 5, sic_to_nc.DIFF_NODATA, sic_to_nc.DIFF_NODATA]]
+        assert raster.read(1).tolist() == [[-30, 5, sic_to_nc.DIFF_NODATA, sic_to_nc.DIFF_NODATA]] * 2
