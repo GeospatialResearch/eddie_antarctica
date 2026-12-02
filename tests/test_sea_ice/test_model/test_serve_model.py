@@ -22,11 +22,13 @@ import types
 from typing import Dict, Iterator, List
 
 import numpy as np
+import pandas as pd
 import pytest
 import rasterio as rio
 
 from eddie_antarctica.sea_ice.model import sic_to_nc
-from tests.test_sea_ice.test_model.test_sic_to_nc import N_WEEKS, encoded_forecast, model_inputs, node, nsidc_mask
+from tests.test_sea_ice.test_model.test_sic_to_nc import (
+    INPUT_TIMES, N_WEEKS, encoded_forecast, model_inputs, node, nsidc_mask)
 
 SERVE_MODEL = "eddie_antarctica.sea_ice.model.serve_model"
 
@@ -45,6 +47,7 @@ def fixture_published(monkeypatch: pytest.MonkeyPatch) -> Iterator[Dict[str, Lis
     ------
     Dict[str, List[float]]
         ``{layer name: values at (10, -41) and (30.3, -42)}``, in publishing order, read while the GeoTIFF still exists.
+        Its names are also what the stand-in lists as already in GeoServer.
     """
     published = {}
 
@@ -54,6 +57,7 @@ def fixture_published(monkeypatch: pytest.MonkeyPatch) -> Iterator[Dict[str, Lis
 
     monkeypatch.setitem(sys.modules, "eddie.geoserver", types.SimpleNamespace(
         add_gtiff_to_geoserver=add_gtiff_to_geoserver,
+        raster_layers=types.SimpleNamespace(get_workspace_raster_layers=lambda _workspace: list(published)),
         Workspaces=types.SimpleNamespace(STATIC_FILES_WORKSPACE="static_files")))
     sys.modules.pop(SERVE_MODEL, None)
     yield published
@@ -74,8 +78,54 @@ def test_the_forecast_run_publishes_every_week_layer(published: Dict[str, List[f
 
     forecast = encoded_forecast().astype("float32")
     layers = [f"sic_forecast_week{week}{suffix}" for week in range(1, N_WEEKS + 1) for suffix in ("", "_raw")]
-    assert list(published) == layers
+    assert list(published) == layers + [f"sic_forecast_week{week}_2024-01-01" for week in range(1, N_WEEKS + 1)]
     assert np.isnan([published[layer][0] for layer in layers[::2]]).all()
     np.testing.assert_allclose([published[layer][1] for layer in layers[::2]], forecast[node(30, -42.0)], atol=2e-3)
     assert [published[layer] for layer in layers[1::2]] == [
         [week[node(10, -41.0)], week[node(30, -42.0)]] for week in forecast.T]
+
+
+def test_every_run_on_disk_gets_its_own_dated_layers(published: Dict[str, List[float]], tmp_path: Path) -> None:
+    """Runs never published, such as last week's before this was added, are published under their week 1 date too."""
+    old = encoded_forecast() + 0.05
+    sic_to_nc.forecast_to_nc(old, model_inputs().assign_coords(time=INPUT_TIMES - pd.Timedelta(weeks=1)), tmp_path)
+    nc_path = sic_to_nc.forecast_to_nc(encoded_forecast(), model_inputs(), tmp_path)
+    nsidc_path = nsidc_mask(tmp_path / "nsidc.nc", 1.0, np.array([(10.0, 10.0, -41.0, -41.0)]))
+
+    importlib.import_module(SERVE_MODEL).add_forecast_to_geoserver(nc_path, nsidc_path)
+
+    old_layers = [f"sic_forecast_week{week}_2023-12-25" for week in range(1, N_WEEKS + 1)]
+    assert list(published)[2 * N_WEEKS:] == old_layers + [
+        f"sic_forecast_week{week}_2024-01-01" for week in range(1, N_WEEKS + 1)]
+    # Kept as whole percents, 255 on land, to keep each layer small.
+    assert [published[layer][0] for layer in old_layers] == [255] * N_WEEKS
+    # Rounded down, so the colour band is the same as the unrounded value's. The blend moves the value a little.
+    np.testing.assert_allclose([published[layer][1] for layer in old_layers],
+                               np.floor(old.astype("float32")[node(30, -42.0)] * 100), atol=1)
+
+
+def test_a_run_already_published_is_not_published_again(published: Dict[str, List[float]], tmp_path: Path) -> None:
+    """A run's last week is published last, so once it is in GeoServer the whole run is."""
+    sic_to_nc.forecast_to_nc(encoded_forecast(), model_inputs().assign_coords(time=INPUT_TIMES - pd.Timedelta(weeks=1)),
+                             tmp_path)
+    nc_path = sic_to_nc.forecast_to_nc(encoded_forecast(), model_inputs(), tmp_path)
+    nsidc_path = nsidc_mask(tmp_path / "nsidc.nc", 1.0, np.array([(10.0, 10.0, -41.0, -41.0)]))
+    published[f"sic_forecast_week{N_WEEKS}_2023-12-25"] = []
+
+    importlib.import_module(SERVE_MODEL).add_forecast_to_geoserver(nc_path, nsidc_path)
+
+    assert [layer for layer in published if layer.endswith("_2023-12-25")] == [f"sic_forecast_week{N_WEEKS}_2023-12-25"]
+
+
+def test_an_unreadable_run_is_logged_and_the_runs_after_it_still_published(
+        published: Dict[str, List[float]], tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """A broken file would otherwise fail the task, and every later run, again each week."""
+    (tmp_path / "sic_forecast_8w_2023-12-18.nc").write_text("not a NetCDF file")
+    nc_path = sic_to_nc.forecast_to_nc(encoded_forecast(), model_inputs(), tmp_path)
+    nsidc_path = nsidc_mask(tmp_path / "nsidc.nc", 1.0, np.array([(10.0, 10.0, -41.0, -41.0)]))
+
+    importlib.import_module(SERVE_MODEL).add_forecast_to_geoserver(nc_path, nsidc_path)
+
+    assert f"sic_forecast_week{N_WEEKS}_2024-01-01" in published
+    assert "sic_forecast_week1_2023-12-18" not in published
+    assert "sic_forecast_8w_2023-12-18.nc" in caplog.text

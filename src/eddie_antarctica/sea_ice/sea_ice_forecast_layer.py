@@ -3,18 +3,23 @@ The plain functions behind the sea ice forecast WPS process, kept free of Celery
 
 Each forecast run publishes every week as its own stable layer (``serve_model``), so the process only reads the
 week's date and points Terria at that layer: nothing is drawn per request, and the layer is always the newest forecast.
+``runs_catalog`` lists every kept run by its own dates, for the catalog's runs folder.
 """
 import json
 import pathlib
-from typing import Union
+from typing import Any, Dict, List, Tuple, Union
 
 import pandas as pd
 import xarray as xr
 
+from eddie_antarctica.sea_ice.model import sic_data_from_nc, sic_to_nc
 from eddie_antarctica.sea_ice.sea_ice_enum import ChartMethod
 
 # The SLD every week's layer is drawn with, already in ``src/static/geo``.
 STYLE = "sic_forecast_8w"
+
+# The same colours for the whole-percent layers kept for every run (``runs_catalog``).
+PERCENT_STYLE = "sic_forecast_8w_percent"
 
 # Chart route in ``eddie_antarctica/blueprint.py``; Terria appends the GetFeatureInfo query to it.
 TIMESERIES_ROUTE = "/sea-ice-forecast-timeseries"
@@ -45,6 +50,80 @@ def layer_name(week: int, raw: bool = False) -> str:
         ``sic_forecast_week<week>``, or ``sic_forecast_week<week>_raw``.
     """
     return f"sic_forecast_week{week}{'_raw' if raw else ''}"
+
+
+def forecast_run(forecast: pathlib.Path) -> Tuple[int, str]:
+    """
+    Read a forecast run's length and week 1 date from its file name, without opening it.
+
+    Parameters
+    ----------
+    forecast : pathlib.Path
+        A ``sic_forecast_<weeks>w_<YYYY-MM-DD of week 1>.nc``, as ``sic_to_nc.forecast_to_nc`` names it.
+
+    Returns
+    -------
+    Tuple[int, str]
+        The number of weeks, and week 1's date, ``YYYY-MM-DD``.
+    """
+    _, weeks, week1 = forecast.stem.rsplit("_", 2)
+    return int(weeks[:-1]), week1
+
+
+def run_layer_name(week: int, week1: str) -> str:
+    """
+    Name the GeoServer layer for one week of a past or present forecast run, which keeps it however many runs follow.
+
+    Parameters
+    ----------
+    week : int
+        Forecast week, 1-based.
+    week1 : str
+        The run's week 1 date, ``YYYY-MM-DD``.
+
+    Returns
+    -------
+    str
+        ``sic_forecast_week<week>_<week1>``: the week's smoothed layer.
+    """
+    return f"{layer_name(week)}_{week1}"
+
+
+def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[str]) -> Dict[str, Any]:
+    """
+    Build the Terria init file listing every forecast run whose layers are in GeoServer, each by its own dates.
+
+    Parameters
+    ----------
+    directory : pathlib.Path
+        Where the weekly forecast task writes its NetCDF files.
+    geoserver_url : str
+        Public GeoServer root, e.g. ``http://localhost:8088``.
+    published : List[str]
+        The layer names GeoServer holds. A run is listed once its last week is, which ``serve_model`` publishes last.
+
+    Returns
+    -------
+    Dict[str, Any]
+        ``{"catalog": [...]}``: one group per run, newest first, headed by its week 1 date and holding its smoothed
+        week layers, each named with the date it is valid on.
+    """
+    runs = []
+    forecasts = directory.glob(sic_data_from_nc.FORECAST_GLOB)
+    for forecast in sorted(forecasts, key=lambda f: forecast_run(f)[1], reverse=True):
+        n_weeks, week1 = forecast_run(forecast)
+        if run_layer_name(n_weeks, week1) not in published:
+            continue
+        dates = pd.date_range(week1, periods=n_weeks, freq=sic_to_nc.FORECAST_STEP)
+        runs.append({"type": "group", "name": f"Forecast from {dates[0]:%d/%m/%y}", "members": [{
+            "type": "wms",
+            "name": f"Week {week} ({date:%d/%m/%y})",
+            "url": f"{geoserver_url}/geoserver/static_files/wms",
+            "layers": run_layer_name(week, week1),
+            "styles": PERCENT_STYLE,
+            "crs": "EPSG:4326",
+        } for week, date in enumerate(dates, start=1)]})
+    return {"catalog": runs}
 
 
 def week_date(forecast: Union[str, pathlib.Path], week: int) -> str:

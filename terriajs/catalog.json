@@ -128,6 +128,13 @@
           "description": "Choose a week and a display (Raw 1° cells or Smoothed) to map one week of the newest eight week sea ice concentration forecast, then click the map to chart all eight weeks at that point. Please click the parent 'Sea ice forecast' folder for a detailed description.",
           "url": "$BACKEND_URL/wps",
           "identifier": "antarctica.sea_ice_forecast"
+        },
+        {
+          "type": "terria-reference",
+          "name": "Sea ice forecast runs, by date",
+          "description": "Every forecast run kept on the server, newest first, each headed by its week 1 date and holding its eight weeks, each labelled with the date it is valid on. Every layer is the Smoothed display. A new run appears here after the Monday forecast; reload the page to see it. To chart a location, use the process above.",
+          "url": "$BACKEND_URL/sea-ice-forecast-runs.json",
+          "isGroup": true
         }
       ]
     },

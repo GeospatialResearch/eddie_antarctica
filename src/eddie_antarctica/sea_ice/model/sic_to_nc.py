@@ -48,6 +48,9 @@ DISPLAY_RESOLUTION = 0.05
 #: The model forecasts weekly, continuing on from its last input week.
 FORECAST_STEP = pd.Timedelta(weeks=1)
 
+# No-data value of the whole-percent GeoTIFFs kept for every run (``percent_gtiff``).
+PERCENT_NODATA = 255
+
 #: The model's 50 x 360 1-degree grid in its native order: latitude ascending, longitude 0..359.
 #: Each label is the south-west corner of the 4 x 4 block of 0.25-degree cells averaged into it,
 #: as the training data was built (``sic_data_from_nsidc.regrid_to_1deg``, ``sic_data_from_era5.era5_to_1deg``).
@@ -216,4 +219,27 @@ def display_gtiff(nc_path: pathlib.Path, gtiff_path: pathlib.Path, week: int, ns
     smooth = sea_cells.rio.reproject(sea_cells.rio.crs, resolution=DISPLAY_RESOLUTION, resampling=Resampling.bilinear)
     smooth = smooth.sel(x=slice(-180, 180), y=slice(90, -90))
     remove_land(smooth, nsidc_path, Resampling.nearest).rio.to_raster(gtiff_path, compress="LZW")
+    return gtiff_path
+
+
+def percent_gtiff(gtiff_path: pathlib.Path) -> pathlib.Path:
+    """
+    Rewrite a ``display_gtiff`` GeoTIFF as whole percents, about fifty times smaller, for layers kept for every run.
+
+    Parameters
+    ----------
+    gtiff_path : pathlib.Path
+        The GeoTIFF to rewrite in place, concentration 0..1 and NaN on land.
+
+    Returns
+    -------
+    pathlib.Path
+        The same file: uint8 0..100, rounded down, ``PERCENT_NODATA`` on land, drawn with
+        ``sic_forecast_8w_percent.sld``.
+    """
+    with rioxarray.open_rasterio(gtiff_path, masked=True) as grid:
+        # Rounded down, a value is in the same colour band of the style as before: its bounds are whole percents.
+        percent = np.floor(grid.load() * 100).fillna(PERCENT_NODATA).astype("uint8")
+    percent.encoding.clear()
+    percent.rio.write_nodata(PERCENT_NODATA, inplace=True).rio.to_raster(gtiff_path, compress="DEFLATE", predictor=2)
     return gtiff_path
