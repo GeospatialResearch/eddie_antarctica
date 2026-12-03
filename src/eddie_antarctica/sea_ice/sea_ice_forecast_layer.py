@@ -217,7 +217,7 @@ def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[st
                 layers.insert(2, (f"Forecast on 1° cells ({dates[0]:%d/%m/%y})", cells_layer_name(week1),
                                   PERCENT_STYLE, "This run's week 1 exactly as the model output it, on its 1° cells "
                                   f"with only land cut out: the forecast the difference subtracts from. {ran}."))
-        runs.append({"type": "group", "name": f"Forecast from {dates[0]:%d/%m/%y} (run {nz_time(forecast)}) ", "description": ran, "members": [{
+        runs.append({"type": "group", "name": f"Forecast from {dates[0]:%d/%m/%y}", "description": ran, "members": [{
             "type": "wms",
             "name": name,
             "description": description,
