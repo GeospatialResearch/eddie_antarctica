@@ -21,7 +21,8 @@ Publish the sea ice forecast to GeoServer as map layers: step 4 of the weekly pi
 
 The weekly layer names never change, so the layers Terria already shows follow the newest forecast. Every run, and
 every run's observed week 1, is also kept under its own dated names for the runs folder.
-The last fetched day of each ERA5 input is published too, in its own workspace, replaced by each new run.
+The last week of each ERA5 input, averaged as the model sees it, is published too, in its own workspace,
+replaced by each new run.
 """
 import logging
 import pathlib
@@ -165,7 +166,9 @@ def add_observed_to_geoserver(forecast_dir: pathlib.Path, inputs_dir: pathlib.Pa
 
 def add_inputs_to_geoserver(inputs_dir: pathlib.Path) -> None:
     """
-    Publish the last fetched day of each ERA5 input as ``era5_<short name>`` in ``INPUTS_WORKSPACE``, as fetched.
+    Publish the mean of the last 7 days of each ERA5 input as ``era5_<short name>`` in ``INPUTS_WORKSPACE``.
+
+    The model averages its daily inputs into weeks, so this is the last week it ran on.
 
     The names never change, so each run replaces the last run's layers.
 
@@ -182,5 +185,5 @@ def add_inputs_to_geoserver(inputs_dir: pathlib.Path) -> None:
                 continue
             layer = f"era5_{short}"
             gtiff = sic_to_nc.nc_to_gtiff(inputs_dir / f"{variable}.nc", pathlib.Path(tmp_dir) / f"{layer}.tif",
-                                          variable=variable)
+                                          week=slice(-7, None), variable=variable)
             geoserver.add_gtiff_to_geoserver(gtiff, INPUTS_WORKSPACE, layer)

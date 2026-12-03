@@ -88,7 +88,7 @@ which is in this repository.
    ```
    This downloads the last six weeks of inputs to `/stored_data/sea_ice_inputs`, writes the forecast to
    `/stored_data/sea_ice_forecasts/sic_forecast_8w_<first week>.nc` and publishes each week to GeoServer as `sic_forecast_week<N>`.
-   The last fetched day of each ERA5 input is published too, as `era5_<short name>` in the `sea_ice_inputs` workspace.
+   The last week of each ERA5 input (the mean of its last 7 days, as the model sees it) is published too, as `era5_<short name>` in the `sea_ice_inputs` workspace.
 
    The "Sea ice concentration forecast" process in Terria and its point chart read the newest file in
    `sea_ice_forecasts`, falling back to `FORECAST_NETCDF_LATEST` until the first forecast is written.

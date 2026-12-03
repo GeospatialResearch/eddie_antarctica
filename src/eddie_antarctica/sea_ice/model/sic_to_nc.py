@@ -137,7 +137,7 @@ def forecast_to_nc(forecast: np.ndarray, inputs: xr.Dataset, out_dir: pathlib.Pa
     return to_cf_netcdf(sic, out_dir / f"sic_forecast_{n_weeks}w_{times[0]:%Y-%m-%d}.nc")
 
 
-def nc_to_gtiff(nc_path: pathlib.Path, gtiff_path: pathlib.Path, week: int = -1,
+def nc_to_gtiff(nc_path: pathlib.Path, gtiff_path: pathlib.Path, week: Union[int, slice] = -1,
                 variable: str = VARIABLE) -> pathlib.Path:
     """
     Write one time step of a forecast or model inputs file as the single-band GeoTIFF GeoServer publishes.
@@ -151,8 +151,9 @@ def nc_to_gtiff(nc_path: pathlib.Path, gtiff_path: pathlib.Path, week: int = -1,
     gtiff_path : pathlib.Path
         Where to write the GeoTIFF. Its stem becomes the GeoServer layer name when it is
         published from ``src/static/geo``.
-    week : int
+    week : Union[int, slice]
         Index into ``time`` of the step to write (a week of the forecast, a day of the inputs); the last by default.
+        A slice writes the mean of its steps.
     variable : str
         The variable to write; the forecast's by default.
 
@@ -163,6 +164,8 @@ def nc_to_gtiff(nc_path: pathlib.Path, gtiff_path: pathlib.Path, week: int = -1,
     """
     with xr.open_dataset(nc_path, decode_coords="all") as dataset:
         sic = dataset[variable].isel(time=week)
+        if "time" in sic.dims:
+            sic = sic.mean("time", keep_attrs=True)
         # Normalise to -180..180, north up, whatever order the file is in, so GeoServer gets a standard grid.
         sic = sic.assign_coords(lon=((sic.lon + 180) % 360) - 180).sortby("lon").sortby("lat", ascending=False)
         # Copy the edge columns across the 180 line (last one to the far west, first one to the far east),

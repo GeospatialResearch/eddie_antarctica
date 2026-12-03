@@ -212,9 +212,9 @@ def test_each_runs_week_1_is_published_as_observed_and_beside_its_forecast_once_
     assert published["sic_cells_2023-12-25"][1] == np.floor(week1 * 100 + 1e-3)
 
 
-def test_the_inputs_run_publishes_the_last_day_of_each_era5_field_in_its_own_workspace(
+def test_the_inputs_run_publishes_the_last_week_of_each_era5_field_in_its_own_workspace(
         published: Dict[str, List[float]], tmp_path: Path) -> None:
-    """The weekly run publishes the last fetched day of each ERA5 input, so the map shows what the forecast ran on."""
+    """The weekly run publishes the last week of each ERA5 input, averaged as the model sees it."""
     days = pd.date_range("2025-06-03", periods=28)
     for index, name in enumerate(sic_data_from_era5.ERA5_VARS):
         daily(name, days, 100.0 * index).to_netcdf(tmp_path / f"{name}.nc")
@@ -223,8 +223,8 @@ def test_the_inputs_run_publishes_the_last_day_of_each_era5_field_in_its_own_wor
 
     layers = ["era5_u10", "era5_v10", "era5_t2m", "era5_msl", "era5_tp", "era5_sst"]
     assert list(published) == layers
-    # The last day, not the first or the mean.
-    assert [published[layer] for layer in layers] == [[100.0 * index + days.size - 1] * 2 for index in range(6)]
+    # The mean of the last 7 days (21..27), not the last day or the whole folder.
+    assert [published[layer] for layer in layers] == [[100.0 * index + 24] * 2 for index in range(6)]
     stub = sys.modules["eddie.geoserver"]
     assert stub.created == ["sea_ice_inputs"]
     assert {stub.workspaces[layer] for layer in layers} == {"sea_ice_inputs"}
