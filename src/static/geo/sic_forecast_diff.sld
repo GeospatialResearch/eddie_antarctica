@@ -16,9 +16,9 @@
                             </sld:GrayChannel>
                         </sld:ChannelSelection>
                         <sld:ColorMap type="ramp">
-                            <!-- A ramp blends between entries -->
-                            <sld:ColorMapEntry color="#b2182b" label="No data" quantity="-32768" opacity="0"/>
-                            <sld:ColorMapEntry color="#b2182b" quantity="-32767"/>
+                            <!-- A ramp blends between entries. Anything below -101, no data included, stays clear. -->
+                            <sld:ColorMapEntry color="#b2182b" label="No data" quantity="-101" opacity="0"/>
+                            <sld:ColorMapEntry color="#b2182b" quantity="-100"/>
                             <sld:ColorMapEntry color="#b2182b" label="Forecast 30+ % points too low" quantity="-30"/>
                             <sld:ColorMapEntry color="#ef8a62" label="15 % points too low" quantity="-15"/>
                             <sld:ColorMapEntry color="#fddbc7" label="6 % points too low" quantity="-6"/>
