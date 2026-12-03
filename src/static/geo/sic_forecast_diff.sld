@@ -19,14 +19,14 @@
                             <!-- A ramp blends between entries. Anything below -101, no data included, stays clear. -->
                             <sld:ColorMapEntry color="#b2182b" label="No data" quantity="-101" opacity="0"/>
                             <sld:ColorMapEntry color="#b2182b" quantity="-100"/>
-                            <sld:ColorMapEntry color="#b2182b" label="Forecast 30+ % points too low" quantity="-30"/>
-                            <sld:ColorMapEntry color="#ef8a62" label="15 % points too low" quantity="-15"/>
-                            <sld:ColorMapEntry color="#fddbc7" label="6 % points too low" quantity="-6"/>
+                            <sld:ColorMapEntry color="#b2182b" label="Forecast 30+% points lower" quantity="-30"/>
+                            <sld:ColorMapEntry color="#ef8a62" label="15% points lower" quantity="-15"/>
+                            <sld:ColorMapEntry color="#fddbc7" label="6% points lower" quantity="-6"/>
                             <sld:ColorMapEntry color="#fddbc7" quantity="-5" opacity="0"/>
                             <sld:ColorMapEntry color="#d1e5f0" quantity="5" opacity="0"/>
-                            <sld:ColorMapEntry color="#d1e5f0" label="6 % points too high" quantity="6"/>
-                            <sld:ColorMapEntry color="#67a9cf" label="15 % points too high" quantity="15"/>
-                            <sld:ColorMapEntry color="#2166ac" label="Forecast 30+ % points too high" quantity="30"/>
+                            <sld:ColorMapEntry color="#d1e5f0" label="6% points higher" quantity="6"/>
+                            <sld:ColorMapEntry color="#67a9cf" label="15% points higher" quantity="15"/>
+                            <sld:ColorMapEntry color="#2166ac" label="Forecast 30+% points higher" quantity="30"/>
                         </sld:ColorMap>
                     </sld:RasterSymbolizer>
                 </sld:Rule>
