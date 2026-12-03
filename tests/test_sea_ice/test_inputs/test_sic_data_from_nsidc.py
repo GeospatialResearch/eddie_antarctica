@@ -94,7 +94,9 @@ def test_the_observed_week_is_the_mean_of_its_seven_days_on_their_own_grid(tmp_p
     gtiff = sic_data_from_nsidc.observed_week_gtiff(tmp_path, "2025-06-07", tmp_path / "week.tif")
 
     with rio.open(gtiff) as raster:
-        assert raster.crs.to_epsg() == 3412
+        # NSIDC's polar stereographic south. Some GDAL/PROJ versions read it back on WGS 84 (3976) rather than
+        # NSIDC's Hughes 1980 ellipsoid (3412); the two differ by about 100 m, under a 25 km pixel.
+        assert raster.crs.to_epsg() in (3412, 3976)
         np.testing.assert_allclose(raster.transform.a, 250_000)
         values = raster.read(1)
     assert np.isnan(values[0, 0])
