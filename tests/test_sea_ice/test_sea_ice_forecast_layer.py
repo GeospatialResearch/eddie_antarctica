@@ -109,7 +109,7 @@ def run_group(week1: str, dates: List[str]) -> Dict[str, Any]:
     """
     return {"type": "group", "name": f"Forecast from {dates[0]}", "description": RAN, "members": [{
         "type": "wms",
-        "name": f"Sea Ice Forecast on {date}",
+        "name": f"Sea Ice Forecast on {date} (run 02/12/26 09:14 AM)",
         "description": RAN,
         "url": f"http://gs:8088/geoserver/static_files/sic_forecast_week{week}_{week1}/wms",
         "layers": f"sic_forecast_week{week}_{week1}",
