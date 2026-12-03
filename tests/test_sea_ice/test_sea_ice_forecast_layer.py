@@ -182,7 +182,7 @@ def test_a_run_whose_week_1_has_been_observed_shows_the_observed_week_and_the_fo
     catalog = sea_ice_forecast_layer.runs_catalog(tmp_path, "http://gs:8088", published, tmp_path)
 
     assert [run["members"][0]["name"] for run in catalog["catalog"]] == [
-        "Sea Ice Forecast on 24/11/26", "Observed (17/11/26)"]
+        "Sea Ice Forecast on 24/11/26 (run 02/12/26 09:14 AM)", "Observed (17/11/26)"]
     downloaded = " Observed data downloaded on 02/12/2026 at 09:14:05 AM."
     assert catalog["catalog"][1]["members"][:3] == [{
         "type": "wms",
@@ -206,7 +206,7 @@ def test_a_run_whose_week_1_has_been_observed_shows_the_observed_week_and_the_fo
         "crs": "EPSG:4326",
     }, {
         "type": "wms",
-        "name": "Sea Ice Forecast on 17/11/26",
+        "name": "Sea Ice Forecast on 17/11/26 (run 02/12/26 09:14 AM)",
         "description": RAN,
         "url": "http://gs:8088/geoserver/static_files/sic_forecast_week1_2026-11-17/wms",
         "layers": "sic_forecast_week1_2026-11-17",
