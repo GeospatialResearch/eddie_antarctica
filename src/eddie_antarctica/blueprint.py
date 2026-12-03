@@ -20,16 +20,17 @@ The core app owns ``/``, ``/health-check``, ``/terria-catalog.json`` and ``/wps`
 """
 from http.client import BAD_REQUEST, NOT_FOUND, OK, SERVICE_UNAVAILABLE
 
-from flask import Blueprint, Response, current_app, make_response, request, send_from_directory
+from flask import Blueprint, Response, current_app, jsonify, make_response, request, send_from_directory
 from rasterio import RasterioIOError
 
+from eddie import geoserver
 from eddie.check_celery_alive import check_celery_alive
 
 from eddie_antarctica import tasks
 from eddie_antarctica.config import EnvVariable
 from eddie_antarctica.ice_sheet.ice_data_from_nc import SERIES_COLUMN, VARIABLES, point_series
 from eddie_antarctica.sea_ice.model.sic_data_from_raster import sic_forecast_series
-from eddie_antarctica.sea_ice.sea_ice_forecast_layer import CHART_METHODS, TIMESERIES_ROUTE
+from eddie_antarctica.sea_ice.sea_ice_forecast_layer import CHART_METHODS, TIMESERIES_ROUTE, runs_catalog
 from eddie_antarctica.wms_point import point_from_get_feature_info
 
 blueprint = Blueprint('eddie_antarctica', __name__)
@@ -62,6 +63,25 @@ def sea_ice_forecast_timeseries() -> Response:
         return make_response(f"Invalid GetFeatureInfo request: {request_error}", BAD_REQUEST)
     csv = tasks.sea_ice_forecast_point_series.delay(longitude, latitude, method).get()
     return Response(csv, OK, mimetype="text/csv")
+
+
+@blueprint.route('/sea-ice-forecast-runs.json')
+def sea_ice_forecast_runs() -> Response:
+    """
+    Return a Terria init file listing every published sea ice forecast run, each by its own dates.
+
+    The static catalog's "Sea ice forecast" group loads it when its runs folder is opened.
+    Supported methods: GET
+
+    Returns
+    -------
+    Response
+        The HTTP Response. Expect OK carrying ``{"catalog": [one group per run, newest first]}``.
+    """
+    published = geoserver.raster_layers.get_workspace_raster_layers(geoserver.Workspaces.STATIC_FILES_WORKSPACE)
+    geoserver_url = EnvVariable.EDDIE_PUBLIC_URL or f"{EnvVariable.GEOSERVER_HOST}:{EnvVariable.GEOSERVER_PORT}"
+    catalog = runs_catalog(EnvVariable.FORECAST_NETCDF_DIR, geoserver_url, published)
+    return jsonify(catalog)
 
 
 @blueprint.route('/sea-ice-timeseries')

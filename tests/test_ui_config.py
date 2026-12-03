@@ -49,7 +49,7 @@ def test_client_config_points_terrain_at_self_hosted_backend() -> None:
 
 
 def test_sea_ice_forecast_process_is_listed() -> None:
-    """Terria lists the antarctica.sea_ice_forecast WPS process (the core namespaces it), which adds the week's layer."""
+    """Terria lists the antarctica.sea_ice_forecast WPS process (the core namespaces it), then every run by date."""
     catalog = json.loads(CATALOG_PATH.read_text())
     group = [group for group in catalog["catalog"] if group["name"] == "Sea ice forecast"]
 
@@ -59,6 +59,11 @@ def test_sea_ice_forecast_process_is_listed() -> None:
         "description": group[0]["members"][0]["description"],
         "url": "$BACKEND_URL/wps",
         "identifier": "antarctica.sea_ice_forecast",
+    }, {
+        "type": "terria-reference",
+        "name": "Sea ice forecast runs, by date",
+        "url": "$BACKEND_URL/sea-ice-forecast-runs.json",
+        "isGroup": True,
     }]
 
 

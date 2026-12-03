@@ -293,3 +293,14 @@ def test_smooth_display_geotiff_blends_sea_cells_only(tmp_path: Path) -> None:
     assert np.isnan(pixels).sum() < 21 * 21
     assert west_of_180 == pytest.approx(0.1975, abs=1e-4)
     assert east_of_180 == pytest.approx(0.2)
+
+
+def test_percent_geotiff_rounds_down_so_no_value_changes_colour_band(tmp_path: Path) -> None:
+    """The style's band bounds are whole percents, so rounding down keeps each value in its band; land is 255."""
+    values = np.array([[0.009, 0.149, 0.15, 0.995, 1.0, np.nan]], dtype="float32")
+    grid = xr.DataArray(values, dims=("y", "x"), coords={"y": [-41.0], "x": np.arange(6.0)}).rio.write_crs(4326)
+    grid.rio.to_raster(tmp_path / "week.tif")
+
+    with rio.open(sic_to_nc.percent_gtiff(tmp_path / "week.tif")) as raster:
+        assert (raster.dtypes[0], raster.nodata) == ("uint8", 255)
+        assert raster.read(1).tolist() == [[0, 14, 15, 99, 100, 255]]
