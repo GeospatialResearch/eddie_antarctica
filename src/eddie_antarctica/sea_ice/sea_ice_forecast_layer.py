@@ -3,7 +3,8 @@ The plain functions behind the sea ice forecast WPS process, kept free of Celery
 
 Each forecast run publishes every week as its own stable layer (``serve_model``), so the process only reads the
 week's date and points Terria at that layer: nothing is drawn per request, and the layer is always the newest forecast.
-``runs_catalog`` lists every kept run by its own dates, for the catalog's runs folder.
+``runs_catalog`` lists every kept run by its own dates, for the catalog's runs folder, each headed by its observed
+week 1 once there is one.
 """
 import datetime
 import json
@@ -22,6 +23,8 @@ STYLE = "sic_forecast_8w"
 
 # The same colours for the whole-percent layers kept for every run (``runs_catalog``).
 PERCENT_STYLE = "sic_forecast_8w_percent"
+# Style of each run's forecast-minus-observed week 1, ``src/static/geo/sic_forecast_diff.sld``.
+DIFF_STYLE = "sic_forecast_diff"
 
 # Chart route in ``eddie_antarctica/blueprint.py``; Terria appends the GetFeatureInfo query to it.
 TIMESERIES_ROUTE = "/sea-ice-forecast-timeseries"
@@ -91,7 +94,77 @@ def run_layer_name(week: int, week1: str) -> str:
     return f"{layer_name(week)}_{week1}"
 
 
-def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[str]) -> Dict[str, Any]:
+def observed_layer_name(last_day: str) -> str:
+    """
+    Name the GeoServer layer for a forecast run's week 1 as it was observed.
+
+    Parameters
+    ----------
+    last_day : str
+        The run's week 1 date, ``YYYY-MM-DD``: the last of the week's seven days.
+
+    Returns
+    -------
+    str
+        ``sic_observed_<last_day>``: the mean of the week's seven observed days, drawn like a smoothed forecast week.
+    """
+    return f"sic_observed_{last_day}"
+
+
+def diff_layer_name(last_day: str) -> str:
+    """
+    Name the GeoServer layer for a forecast run's week 1 minus what was observed that week.
+
+    Parameters
+    ----------
+    last_day : str
+        The run's week 1 date, ``YYYY-MM-DD``: the last of the week's seven days.
+
+    Returns
+    -------
+    str
+        ``sic_diff_<last_day>``: percentage points, negative where the forecast had too little ice.
+    """
+    return f"sic_diff_{last_day}"
+
+
+def cells_layer_name(last_day: str) -> str:
+    """
+    Name the GeoServer layer for a forecast run's week 1 on the model's own 1° cells, the forecast its diff subtracts.
+
+    Parameters
+    ----------
+    last_day : str
+        The run's week 1 date, ``YYYY-MM-DD``: the last of the week's seven days.
+
+    Returns
+    -------
+    str
+        ``sic_cells_<last_day>``: whole percents, untouched model output with only land cut out.
+    """
+    return f"sic_cells_{last_day}"
+
+
+def nz_time(path: pathlib.Path) -> str:
+    """
+    Say when a file was written, in New Zealand time.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        The file.
+
+    Returns
+    -------
+    str
+        E.g. ``02/12/2026 at 09:14:05 AM``.
+    """
+    written = datetime.datetime.fromtimestamp(path.stat().st_mtime, zoneinfo.ZoneInfo("Pacific/Auckland"))
+    return f"{written:%d/%m/%Y at %I:%M:%S %p}"
+
+
+def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[str],
+                 inputs_dir: pathlib.Path) -> Dict[str, Any]:
     """
     Build the Terria init file listing every forecast run whose layers are in GeoServer, each by its own dates.
 
@@ -103,14 +176,19 @@ def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[st
         Public GeoServer root, e.g. ``http://localhost:8088``.
     published : List[str]
         The layer names GeoServer holds. A run is listed once its last week is, which ``serve_model`` publishes last.
+    inputs_dir : pathlib.Path
+        Where the weekly inputs task keeps the raw NSIDC files, ``raw/nsidc/sic_pss25_YYYYMMDD_*.nc``; an observed
+        week was downloaded when its last day's file was written.
 
     Returns
     -------
     Dict[str, Any]
         ``{"catalog": [...]}``: one group per run, newest first, headed by its week 1 date and holding its smoothed
-        week layers, each named with the date it is valid on. The group and its layers say when the run's file was
-        written, in New Zealand time. Each layer has its own WMS address, so Terria reads one layer's capabilities,
-        not the whole, ever-growing workspace's.
+        week layers, each named with the date it is valid on. Once its week 1 has been observed, that observed week
+        heads the group, for comparison, followed by the forecast minus it, both saying what they are and when the
+        observed week was downloaded. The group and its forecast
+        layers say when the run's file was written, in New Zealand time. Each layer has its own WMS address, so
+        Terria reads one layer's capabilities, not the whole, ever-growing workspace's.
     """
     runs = []
     forecasts = directory.glob(sic_data_from_nc.FORECAST_GLOB)
@@ -119,17 +197,37 @@ def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[st
         if run_layer_name(n_weeks, week1) not in published:
             continue
         dates = pd.date_range(week1, periods=n_weeks, freq=sic_to_nc.FORECAST_STEP)
+        ran = f"This forecast was run on {nz_time(forecast)}"
         ran_at = datetime.datetime.fromtimestamp(forecast.stat().st_mtime, zoneinfo.ZoneInfo("Pacific/Auckland"))
-        ran = f"This forecast was run on {ran_at:%d/%m/%Y at %I:%M:%S %p}"
+        layers = [(f"Sea Ice Forecast on {date:%d/%m/%y} (run {ran_at:%d/%m/%y %I:%M %p})", run_layer_name(week, week1),
+                   PERCENT_STYLE, ran)
+                  for week, date in enumerate(dates, 1)]
+        if diff_layer_name(week1) in published:
+            last_day = next(iter(sorted(inputs_dir.glob(f"raw/nsidc/sic_pss25_{week1.replace('-', '')}_*.nc"))), None)
+            downloaded = f" Observed data downloaded on {nz_time(last_day)}." if last_day else ""
+            observed = (f"What the NSIDC satellites measured in the week ending {dates[0]:%d/%m/%Y}: the average of "
+                        "its 7 daily sea ice concentrations on NSIDC's own 25 km grid, exactly as measured, coloured "
+                        f"like the forecast to compare with this run's week 1.{downloaded}")
+            diff = (f"This run's forecast for the week ending {dates[0]:%d/%m/%Y} minus what was observed, on the "
+                    "model's 1° cells (NSIDC regridded as the model sees it), in percentage points: blue where the "
+                    "forecast had too much ice, red where it had too little, clear within 5 points. "
+                    f"{ran}.{downloaded}")
+            layers[:0] = [(f"Observed ({dates[0]:%d/%m/%y})", observed_layer_name(week1), PERCENT_STYLE, observed),
+                          (f"Forecast minus observed ({dates[0]:%d/%m/%y})", diff_layer_name(week1), DIFF_STYLE,
+                           diff)]
+            if cells_layer_name(week1) in published:
+                layers.insert(2, (f"Forecast on 1° cells ({dates[0]:%d/%m/%y})", cells_layer_name(week1),
+                                  PERCENT_STYLE, "This run's week 1 exactly as the model output it, on its 1° cells "
+                                  f"with only land cut out: the forecast the difference subtracts from. {ran}."))
         runs.append({"type": "group", "name": f"Forecast from {dates[0]:%d/%m/%y}", "description": ran, "members": [{
             "type": "wms",
-            "name": f"Sea Ice Forecast on {date:%d/%m/%y} (run {ran_at:%d/%m/%y %I:%M %p})",
-            "description": ran,
-            "url": f"{geoserver_url}/geoserver/static_files/{run_layer_name(week, week1)}/wms",
-            "layers": run_layer_name(week, week1),
-            "styles": PERCENT_STYLE,
+            "name": name,
+            "description": description,
+            "url": f"{geoserver_url}/geoserver/static_files/{layer}/wms",
+            "layers": layer,
+            "styles": style,
             "crs": "EPSG:4326",
-        } for week, date in enumerate(dates, start=1)]})
+        } for name, layer, style, description in layers]})
     return {"catalog": runs}
 
 

@@ -295,12 +295,55 @@ def test_smooth_display_geotiff_blends_sea_cells_only(tmp_path: Path) -> None:
     assert east_of_180 == pytest.approx(0.2)
 
 
+def test_cells_geotiff_keeps_each_model_cell_as_it_is_with_only_land_cut_out(tmp_path: Path) -> None:
+    """No blend and no fill: every sea cell keeps its own value, and a land cell is left out, not filled in."""
+    nc_path = sic_to_nc.forecast_to_nc(encoded_forecast(), model_inputs(), tmp_path)
+    mask_path = nsidc_mask(tmp_path / "nsidc.nc", 1.0, np.array([(10.0, 10.0, -42.0, -42.0)]))
+
+    tif_path = sic_to_nc.cells_gtiff(nc_path, tmp_path / "cells.tif", 0, mask_path)
+
+    week1 = encoded_forecast()[:, 0].astype("float32")
+    with rio.open(tif_path) as raster:
+        assert raster.res == (1.0, 1.0)
+        points = [(10.0, -42.0), (30.3, -42.0), (11.0, -42.0)]
+        land, sea, sea_beside_land = (value[0] for value in raster.sample(points))
+    assert np.isnan(land)
+    assert sea == week1[node(30, -42.0)]
+    assert sea_beside_land == week1[node(11, -42.0)]
+
+
+def test_difference_geotiff_refuses_grids_that_really_differ(tmp_path: Path) -> None:
+    """A shifted grid would publish an empty layer that is never redone, so it fails and is retried instead."""
+    for name, x in (("forecast", np.arange(4.0)), ("observed", np.arange(4.0) + 0.5)):
+        xr.DataArray(np.full((2, 4), 0.5, dtype="float32"), dims=("y", "x"), coords={"y": [-41.0, -42.0], "x": x},
+                     ).rio.write_crs(4326).rio.to_raster(tmp_path / f"{name}.tif")
+    with pytest.raises(ValueError):
+        sic_to_nc.difference_gtiff(tmp_path / "forecast.tif", tmp_path / "observed.tif", tmp_path / "diff.tif")
+
+
 def test_percent_geotiff_rounds_down_so_no_value_changes_colour_band(tmp_path: Path) -> None:
     """The style's band bounds are whole percents, so rounding down keeps each value in its band; land is 255."""
-    values = np.array([[0.009, 0.149, 0.15, 0.995, 1.0, np.nan]], dtype="float32")
-    grid = xr.DataArray(values, dims=("y", "x"), coords={"y": [-41.0], "x": np.arange(6.0)}).rio.write_crs(4326)
+    # 0.3 and 0.57 are just under themselves in float32, as NSIDC's whole-percent observations are.
+    values = np.array([[0.009, 0.149, 0.15, 0.3, 0.57, 0.995, 1.0, np.nan]], dtype="float32")
+    grid = xr.DataArray(values, dims=("y", "x"), coords={"y": [-41.0], "x": np.arange(8.0)}).rio.write_crs(4326)
     grid.rio.to_raster(tmp_path / "week.tif")
 
     with rio.open(sic_to_nc.percent_gtiff(tmp_path / "week.tif")) as raster:
         assert (raster.dtypes[0], raster.nodata) == ("uint8", 255)
-        assert raster.read(1).tolist() == [[0, 14, 15, 99, 100, 255]]
+        assert raster.read(1).tolist() == [[0, 14, 15, 30, 57, 99, 100, 255]]
+
+
+def test_difference_geotiff_is_forecast_minus_observed_in_percentage_points(tmp_path: Path) -> None:
+    """Negative where the forecast had too little ice, positive where too much; land in either is nodata."""
+    # The observed longitudes are a rounding error off the forecast's, as when the two files write them differently.
+    for name, values, x in (("forecast", [0.10, 0.75, 0.5, np.nan], np.arange(4.0)),
+                            ("observed", [0.40, 0.70, np.nan, 0.5], np.arange(4.0) + 1e-9)):
+        grid = xr.DataArray(np.array([values, values], dtype="float32"), dims=("y", "x"),
+                            coords={"y": [-41.0, -42.0], "x": x}).rio.write_crs(4326)
+        grid.rio.to_raster(tmp_path / f"{name}.tif")
+
+    diff = sic_to_nc.difference_gtiff(tmp_path / "forecast.tif", tmp_path / "observed.tif", tmp_path / "diff.tif")
+
+    with rio.open(diff) as raster:
+        assert (raster.dtypes[0], raster.nodata) == ("int16", sic_to_nc.DIFF_NODATA)
+        assert raster.read(1).tolist() == [[-30, 5, sic_to_nc.DIFF_NODATA, sic_to_nc.DIFF_NODATA]] * 2

@@ -20,6 +20,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import rasterio as rio
 import pandas as pd
 import xarray as xr
 
@@ -80,6 +81,35 @@ def test_flag_values_above_one_count_as_no_ice(tmp_path: Path) -> None:
     """Coast / land flags (> 1, e.g. 2.53, 2.54) are no ice, as in the dataprocessor; clipping would make them full ice."""
     path = cdr_file(tmp_path, "2025-06-01", np.full((XY.size, XY.size), 2.54))
     np.testing.assert_array_equal(sic_data_from_nsidc.build_sic_series([path]).values, 0.0)
+
+
+def test_the_observed_week_is_the_mean_of_its_seven_days_on_their_own_grid(tmp_path: Path) -> None:
+    """No regrid: each 25 km cell keeps its own mean; a flag on any day leaves just that day out, a land cell out."""
+    for day, value in zip(pd.date_range("2025-06-01", periods=7), np.arange(0.1, 0.75, 0.1)):
+        sic = np.full((XY.size, XY.size), value)
+        sic[0, 0] = 2.54  # land every day
+        sic[0, 1] = 2.53 if day.day == 1 else value  # coast flag on the first day only
+        cdr_file(tmp_path, f"{day:%Y-%m-%d}", sic)
+
+    gtiff = sic_data_from_nsidc.observed_week_gtiff(tmp_path, "2025-06-07", tmp_path / "week.tif")
+
+    with rio.open(gtiff) as raster:
+        # NSIDC's polar stereographic south. Some GDAL/PROJ versions read it back on WGS 84 (3976) rather than
+        # NSIDC's Hughes 1980 ellipsoid (3412); the two differ by about 100 m, under a 25 km pixel.
+        assert raster.crs.to_epsg() in (3412, 3976)
+        np.testing.assert_allclose(raster.transform.a, 250_000)
+        values = raster.read(1)
+    assert np.isnan(values[0, 0])
+    assert values[0, 1] == pytest.approx(np.mean(np.arange(0.2, 0.75, 0.1)))
+    assert values[5, 5] == pytest.approx(0.4)
+
+
+def test_the_observed_week_waits_while_a_day_is_missing(tmp_path: Path) -> None:
+    """Six days of seven are not a week."""
+    for day in pd.date_range("2025-06-02", periods=6):
+        cdr_file(tmp_path, f"{day:%Y-%m-%d}", np.full((XY.size, XY.size), 0.5))
+    assert sic_data_from_nsidc.observed_week_gtiff(tmp_path, "2025-06-07", tmp_path / "week.tif") is None
+
 
 def test_files_already_downloaded_are_not_fetched_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A rerun reuses the raw files it kept, and only fetches the days it does not have yet."""

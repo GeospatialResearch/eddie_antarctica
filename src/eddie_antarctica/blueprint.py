@@ -80,7 +80,8 @@ def sea_ice_forecast_runs() -> Response:
     """
     published = geoserver.raster_layers.get_workspace_raster_layers(geoserver.Workspaces.STATIC_FILES_WORKSPACE)
     geoserver_url = EnvVariable.EDDIE_PUBLIC_URL or f"{EnvVariable.GEOSERVER_HOST}:{EnvVariable.GEOSERVER_PORT}"
-    catalog = runs_catalog(EnvVariable.FORECAST_NETCDF_DIR, geoserver_url, published)
+    catalog = runs_catalog(EnvVariable.FORECAST_NETCDF_DIR, geoserver_url, published,
+                           EnvVariable.SEA_ICE_INPUTS_DIR)
     return jsonify(catalog)
 
 

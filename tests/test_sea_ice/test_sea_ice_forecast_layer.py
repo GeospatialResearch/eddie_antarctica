@@ -125,7 +125,7 @@ def test_runs_catalog_lists_every_published_run_newest_first_each_by_its_own_dat
         os.utime(tmp_path / f"sic_forecast_8w_{week1}.nc", (RUN_MTIME, RUN_MTIME))
     published = [f"sic_forecast_week8_{week1}" for week1 in ("2026-11-03", "2026-11-17", "2026-11-24")]
 
-    catalog = sea_ice_forecast_layer.runs_catalog(tmp_path, "http://gs:8088", published)
+    catalog = sea_ice_forecast_layer.runs_catalog(tmp_path, "http://gs:8088", published, tmp_path)
 
     assert catalog == {"catalog": [
         run_group("2026-11-24", ["24/11/26", "01/12/26", "08/12/26", "15/12/26", "22/12/26", "29/12/26", "05/01/27",
@@ -143,7 +143,8 @@ def test_a_run_says_when_it_was_run_in_new_zealand_time(tmp_path: Path) -> None:
     path.touch()
     os.utime(path, (1782893645, 1782893645))  # 08:14:05 UTC on 01/07/2026, NZST (+12)
 
-    run, = sea_ice_forecast_layer.runs_catalog(tmp_path, "http://gs:8088", ["sic_forecast_week8_2026-11-24"])["catalog"]
+    run, = sea_ice_forecast_layer.runs_catalog(tmp_path, "http://gs:8088", ["sic_forecast_week8_2026-11-24"],
+                                               tmp_path)["catalog"]
 
     ran = "This forecast was run on 01/07/2026 at 08:14:05 PM"
     assert {run["description"]} | {member["description"] for member in run["members"]} == {ran}
@@ -154,11 +155,78 @@ def test_runs_catalog_leaves_out_runs_not_yet_published(tmp_path: Path) -> None:
     (tmp_path / "sic_forecast_8w_2026-11-17.nc").touch()
     (tmp_path / "sic_forecast_8w_2026-11-24.nc").touch()
 
-    catalog = sea_ice_forecast_layer.runs_catalog(tmp_path, "http://gs:8088", ["sic_forecast_week8_2026-11-24"])
+    catalog = sea_ice_forecast_layer.runs_catalog(tmp_path, "http://gs:8088", ["sic_forecast_week8_2026-11-24"],
+                                                  tmp_path)
 
     assert [run["name"] for run in catalog["catalog"]] == ["Forecast from 24/11/26"]
 
 
 def test_runs_catalog_is_empty_before_the_first_forecast(tmp_path: Path) -> None:
     """With no forecast yet the folder opens empty."""
-    assert sea_ice_forecast_layer.runs_catalog(tmp_path, "http://gs:8088", []) == {"catalog": []}
+    assert sea_ice_forecast_layer.runs_catalog(tmp_path, "http://gs:8088", [], tmp_path) == {"catalog": []}
+
+
+def test_a_run_whose_week_1_has_been_observed_shows_the_observed_week_and_the_forecast_minus_it_first(
+        tmp_path: Path) -> None:
+    """Week 1 beside what was then observed is the hindcast; a run not yet observed has no such items."""
+    for week1 in ("2026-11-17", "2026-11-24"):
+        (tmp_path / f"sic_forecast_8w_{week1}.nc").touch()
+        os.utime(tmp_path / f"sic_forecast_8w_{week1}.nc", (RUN_MTIME, RUN_MTIME))
+    published = ["sic_forecast_week8_2026-11-17", "sic_forecast_week8_2026-11-24", "sic_observed_2026-11-17",
+                 "sic_diff_2026-11-17"]
+    (tmp_path / "raw" / "nsidc").mkdir(parents=True)
+    for day in ("20261116", "20261117"):  # the week's last day says when it was downloaded
+        (tmp_path / "raw" / "nsidc" / f"sic_pss25_{day}_F17_icdr_v04r00.nc").touch()
+    os.utime(tmp_path / "raw" / "nsidc" / "sic_pss25_20261117_F17_icdr_v04r00.nc", (RUN_MTIME, RUN_MTIME))
+
+    catalog = sea_ice_forecast_layer.runs_catalog(tmp_path, "http://gs:8088", published, tmp_path)
+
+    assert [run["members"][0]["name"] for run in catalog["catalog"]] == [
+        "Sea Ice Forecast on 24/11/26 (run 02/12/26 09:14 AM)", "Observed (17/11/26)"]
+    downloaded = " Observed data downloaded on 02/12/2026 at 09:14:05 AM."
+    assert catalog["catalog"][1]["members"][:3] == [{
+        "type": "wms",
+        "name": "Observed (17/11/26)",
+        "description": "What the NSIDC satellites measured in the week ending 17/11/2026: the average of its 7 daily "
+                       "sea ice concentrations on NSIDC's own 25 km grid, exactly as measured, coloured like the "
+                       f"forecast to compare with this run's week 1.{downloaded}",
+        "url": "http://gs:8088/geoserver/static_files/sic_observed_2026-11-17/wms",
+        "layers": "sic_observed_2026-11-17",
+        "styles": "sic_forecast_8w_percent",
+        "crs": "EPSG:4326",
+    }, {
+        "type": "wms",
+        "name": "Forecast minus observed (17/11/26)",
+        "description": "This run's forecast for the week ending 17/11/2026 minus what was observed, on the model's "
+                       "1° cells (NSIDC regridded as the model sees it), in percentage points: blue where the forecast "
+                       f"had too much ice, red where it had too little, clear within 5 points. {RAN}.{downloaded}",
+        "url": "http://gs:8088/geoserver/static_files/sic_diff_2026-11-17/wms",
+        "layers": "sic_diff_2026-11-17",
+        "styles": "sic_forecast_diff",
+        "crs": "EPSG:4326",
+    }, {
+        "type": "wms",
+        "name": "Sea Ice Forecast on 17/11/26 (run 02/12/26 09:14 AM)",
+        "description": RAN,
+        "url": "http://gs:8088/geoserver/static_files/sic_forecast_week1_2026-11-17/wms",
+        "layers": "sic_forecast_week1_2026-11-17",
+        "styles": "sic_forecast_8w_percent",
+        "crs": "EPSG:4326",
+    }]
+    assert len(catalog["catalog"][1]["members"]) == 10
+
+
+def test_the_1_degree_forecast_the_difference_subtracts_follows_it(tmp_path: Path) -> None:
+    """Once published, the run's week 1 on the model's own cells sits right after the difference."""
+    (tmp_path / "sic_forecast_8w_2026-11-17.nc").touch()
+    os.utime(tmp_path / "sic_forecast_8w_2026-11-17.nc", (RUN_MTIME, RUN_MTIME))
+    published = ["sic_forecast_week8_2026-11-17", "sic_observed_2026-11-17", "sic_diff_2026-11-17",
+                 "sic_cells_2026-11-17"]
+
+    catalog = sea_ice_forecast_layer.runs_catalog(tmp_path, "http://gs:8088", published, tmp_path)
+    members = catalog["catalog"][0]["members"]
+
+    assert [member["layers"] for member in members[:4]] == [
+        "sic_observed_2026-11-17", "sic_diff_2026-11-17", "sic_cells_2026-11-17", "sic_forecast_week1_2026-11-17"]
+    assert members[2]["name"] == "Forecast on 1° cells (17/11/26)"
+    assert members[2]["styles"] == "sic_forecast_8w_percent"

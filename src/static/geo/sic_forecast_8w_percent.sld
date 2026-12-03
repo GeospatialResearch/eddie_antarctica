@@ -22,7 +22,7 @@
                             <sld:ColorMapEntry color="#4292c6" label="20% to 40% SIC" quantity="40"/>
                             <sld:ColorMapEntry color="#6baed6" label="40% to 60% SIC" quantity="60"/>
                             <sld:ColorMapEntry color="#9ecae1" label="60% to 80% SIC" quantity="80"/>
-                            <sld:ColorMapEntry color="#ffffff" label="80% to 100% SIC" quantity="100"/>
+                            <sld:ColorMapEntry color="#ffffff" label="80% to 100% SIC" quantity="101"/>
                         </sld:ColorMap>
                     </sld:RasterSymbolizer>
                 </sld:Rule>

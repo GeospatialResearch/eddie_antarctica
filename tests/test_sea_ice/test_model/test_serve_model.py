@@ -23,12 +23,15 @@ from typing import Dict, Iterator, List
 
 import numpy as np
 import pandas as pd
+import pyproj
 import pytest
 import rasterio as rio
+import xarray as xr
 
 from eddie_antarctica.sea_ice.model import sic_to_nc
+from tests.test_sea_ice.test_inputs.test_sic_data_from_nsidc import XY, cdr_file
 from tests.test_sea_ice.test_model.test_sic_to_nc import (
-    INPUT_TIMES, N_WEEKS, encoded_forecast, model_inputs, node, nsidc_mask)
+    INPUT_TIMES, LATITUDES, LONGITUDES, N_WEEKS, encoded_forecast, model_inputs, node, nsidc_mask)
 
 SERVE_MODEL = "eddie_antarctica.sea_ice.model.serve_model"
 
@@ -53,7 +56,11 @@ def fixture_published(monkeypatch: pytest.MonkeyPatch) -> Iterator[Dict[str, Lis
 
     def add_gtiff_to_geoserver(gtiff_path: Path, _workspace: str, layer: str) -> None:
         with rio.open(gtiff_path) as raster:
-            published[layer] = [float(value[0]) for value in raster.sample([(10.0, -41.0), (30.3, -42.0)])]
+            points = [(10.0, -41.0), (30.3, -42.0)]
+            if raster.crs.to_epsg() != 4326:  # the observed week stays on NSIDC's polar grid
+                to_raster = pyproj.Transformer.from_crs(4326, raster.crs, always_xy=True)
+                points = list(zip(*to_raster.transform(*zip(*points))))
+            published[layer] = [float(value[0]) for value in raster.sample(points)]
 
     monkeypatch.setitem(sys.modules, "eddie.geoserver", types.SimpleNamespace(
         add_gtiff_to_geoserver=add_gtiff_to_geoserver,
@@ -129,3 +136,65 @@ def test_an_unreadable_run_is_logged_and_the_runs_after_it_still_published(
     assert f"sic_forecast_week{N_WEEKS}_2024-01-01" in published
     assert "sic_forecast_week1_2023-12-18" not in published
     assert "sic_forecast_8w_2023-12-18.nc" in caplog.text
+
+
+def inputs_folder(inputs_dir: Path, last_day: str) -> Path:
+    """
+    Write one ``sic_inputs_<last day>/`` folder's daily concentration, ten days ending on ``last_day``.
+
+    Parameters
+    ----------
+    inputs_dir : pathlib.Path
+        Where the weekly inputs task writes its folders.
+    last_day : str
+        The last input day, ``YYYY-MM-DD``.
+
+    Returns
+    -------
+    pathlib.Path
+        The folder: ``day * 0.05 + node * 1e-4``, day 0 to 9.
+    """
+    days = pd.date_range(end=last_day, periods=10)
+    nodes = np.arange(LATITUDES.size * LONGITUDES.size).reshape(LATITUDES.size, LONGITUDES.size)
+    values = np.arange(days.size)[:, None, None] * 0.05 + nodes[None] * 1e-4
+    folder = inputs_dir / f"sic_inputs_{last_day}"
+    folder.mkdir(parents=True)
+    xr.Dataset({"sea_ice_concentration": (("time", "lat", "lon"), values.astype("float32"))},
+               coords={"time": days, "lat": LATITUDES, "lon": LONGITUDES},
+               ).to_netcdf(folder / "sea_ice_concentration.nc")
+    return folder
+
+
+def test_each_runs_week_1_is_published_as_observed_and_beside_its_forecast_once_its_seven_days_are_in(
+        published: Dict[str, List[float]], tmp_path: Path) -> None:
+    """
+    A run's week 1 is the seven days ending on its week 1 date; their mean, the forecast minus it and that forecast are
+    published once.
+
+    The inputs folder ends a day late, so its last seven days are not that week. The newest run's week 1 is not over.
+    The oldest run's 1° forecast, published last, is already in GeoServer, so nothing of it is published again.
+    """
+    for weeks_back in (2, 1, 0):
+        sic_to_nc.forecast_to_nc(encoded_forecast(), model_inputs().assign_coords(
+            time=INPUT_TIMES - pd.Timedelta(weeks=weeks_back)), tmp_path)
+    inputs_folder(tmp_path / "inputs", "2023-12-26")
+    (tmp_path / "inputs" / "raw" / "nsidc").mkdir(parents=True)
+    for day in pd.date_range("2023-12-13", "2023-12-26"):  # NSIDC's own files: 0.3 everywhere, as measured
+        cdr_file(tmp_path / "inputs" / "raw" / "nsidc", f"{day:%Y-%m-%d}", np.full((XY.size, XY.size), 0.3))
+    published["sic_cells_2023-12-18"] = []
+    nsidc_path = nsidc_mask(tmp_path / "nsidc.nc", 1.0, np.array([(10.0, 10.0, -41.0, -41.0)]))
+
+    importlib.import_module(SERVE_MODEL).add_observed_to_geoserver(tmp_path, tmp_path / "inputs", nsidc_path)
+
+    assert list(published) == ["sic_cells_2023-12-18", "sic_observed_2023-12-25", "sic_diff_2023-12-25",
+                               "sic_cells_2023-12-25"]
+    assert published["sic_diff_2023-12-25"][0] == sic_to_nc.DIFF_NODATA
+    # The observed layer is NSIDC's own week, whole percents like the runs' layers.
+    assert published["sic_observed_2023-12-25"] == [255, 30]  # (10, -41) is off the test's NSIDC grid
+    # The difference is against the same week as the model sees it: 19..25 December are days 2 to 8 of the
+    # folder, mean day 5, cell by cell, neither blended.
+    observed = 0.25 + node(30, -42.0) * 1e-4
+    week1 = encoded_forecast().astype("float32")[node(30, -42.0), 0]
+    assert published["sic_diff_2023-12-25"][1] == np.round((week1 - np.float32(observed)) * 100)
+    # The forecast it subtracts from is published too, untouched but for the whole percents.
+    assert published["sic_cells_2023-12-25"][1] == np.floor(week1 * 100 + 1e-3)
