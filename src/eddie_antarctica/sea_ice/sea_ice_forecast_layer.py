@@ -123,7 +123,7 @@ def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[st
         ran = f"This forecast was run on {ran_at:%d/%m/%Y at %I:%M:%S %p}"
         runs.append({"type": "group", "name": f"Forecast from {dates[0]:%d/%m/%y}", "description": ran, "members": [{
             "type": "wms",
-            "name": f"Sea Ice Forecast on {date:%d/%m/%y}  (run {ran_at:%d/%m/%y %I:%M %p})",
+            "name": f"Sea Ice Forecast on {date:%d/%m/%y} (run {ran_at:%d/%m/%y %I:%M %p})",
             "description": ran,
             "url": f"{geoserver_url}/geoserver/static_files/{run_layer_name(week, week1)}/wms",
             "layers": run_layer_name(week, week1),
