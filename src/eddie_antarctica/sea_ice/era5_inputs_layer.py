@@ -17,7 +17,7 @@
 
 
 """
-The Terria folder for the ERA5 forecast inputs ``serve_model`` publishes each Monday, named with their week's last day.
+The Terria folders for the ERA5 forecast inputs ``serve_model`` publishes each Monday: one per week the model reads.
 
 Kept free of the model, Celery and env vars, so the web app can serve it and it tests alone.
 """
@@ -25,8 +25,16 @@ import datetime
 import pathlib
 from typing import Any, Dict
 
+from eddie_antarctica.sea_ice.model.gnn.util.config import LOOKBACK_WEEKS
+
 # Not the core's input_layers, which the core lists flat in Terria; the catalog lists these under Input Layers.
 INPUTS_WORKSPACE = "sea_ice_inputs"
+
+ERA5_CREDIT = ('<p>From <a href="https://cds.climate.copernicus.eu/datasets/reanalysis-era5-single-levels">ERA5</a>, '
+               "produced by the European Centre for Medium-Range Weather Forecasts and distributed by the Copernicus "
+               "Climate Data Store under the CC-BY licence: <i>ERA5 hourly data on single levels from 1940 to "
+               'present</i>, <a href="https://doi.org/10.24381/cds.adbb2d47">https://doi.org/10.24381/cds.adbb2d47</a>.'
+               "</p>")
 
 # Short ERA5 name: (Terria name, style, description), in the order sic_data_from_era5 fetches them, land mask left out.
 ERA5_ITEMS = {
@@ -49,9 +57,28 @@ ERA5_ITEMS = {
 }
 
 
+def input_layer_name(short: str, lag: int) -> str:
+    """
+    Name the GeoServer layer of one ERA5 input for one of the weeks the model reads.
+
+    Parameters
+    ----------
+    short : str
+        The ERA5 short name, e.g. ``t2m``.
+    lag : int
+        Weeks before the forecast: 1 is the last week of inputs, ``LOOKBACK_WEEKS`` the first.
+
+    Returns
+    -------
+    str
+        ``era5_<short>_lag<lag>``.
+    """
+    return f"era5_{short}_lag{lag}"
+
+
 def inputs_catalog(inputs_dir: pathlib.Path, geoserver_url: str) -> Dict[str, Any]:
     """
-    Build the Terria init file holding this week's ERA5 input layers, in one folder named with their week's last day.
+    Build the Terria init file holding this week's ERA5 input layers, one folder per week the model reads.
 
     Parameters
     ----------
@@ -64,25 +91,32 @@ def inputs_catalog(inputs_dir: pathlib.Path, geoserver_url: str) -> Dict[str, An
     -------
     Dict[str, Any]
         ``{"catalog": [one group]}``, the group named "Input layers for this week (dd/mm/yy)" after the newest inputs
-        folder's last day, the end of the week the layers show, or with no date before the first inputs are fetched.
+        folder's last day, or with no date before the first inputs are fetched. It holds one folder per week, newest
+        first, each named with its week's last day.
     """
     # ponytail: assumes the newest inputs folder is the one the published run used; a forecast that failed after its
     # inputs were fetched leaves last week's layers under this week's date until the next run.
     folders = sorted(inputs_dir.glob("sic_inputs_????-??-??"))
     day = datetime.date.fromisoformat(folders[-1].name.removeprefix("sic_inputs_")) if folders else None
-    return {"catalog": [{
+    weeks = [{
         "type": "group",
-        "name": f"Input layers for this week ({day:%d/%m/%y})" if day else "Input layers for this week",
-        "description": "The ECMWF ERA5 weather fields the newest sea ice forecast was run on, on the model's 1-degree "
-                       "grid, averaged over the last week of input data as the model sees it: the week before the "
-                       "forecast's week 1 begins. Replaced every Monday with the new forecast.",
+        "name": f"Week ending {day - datetime.timedelta(weeks=lag - 1):%d/%m/%y}" if day else f"Week {lag} before",
         "members": [{
             "type": "wms",
             "name": name,
-            "description": description,
+            "description": f"<p>{description}</p>{ERA5_CREDIT}",
             "url": f"{geoserver_url}/geoserver/{INPUTS_WORKSPACE}/wms",
-            "layers": f"era5_{short}",
+            "layers": input_layer_name(short, lag),
             "styles": style,
             "crs": "EPSG:4326",
         } for short, (name, style, description) in ERA5_ITEMS.items()],
+    } for lag in range(1, LOOKBACK_WEEKS + 1)]
+    return {"catalog": [{
+        "type": "group",
+        "name": f"Input layers for this week ({day:%d/%m/%y})" if day else "Input layers for this week",
+        "description": f"<p>The ECMWF ERA5 weather fields the newest sea ice forecast was run on, on the model's "
+                       f"1-degree grid. The model averages each input over a week and reads the last "
+                       f"{LOOKBACK_WEEKS} weeks before the forecast's week 1, so there is one folder per week, newest "
+                       f"first. Replaced every Monday with the new forecast.</p>{ERA5_CREDIT}",
+        "members": weeks,
     }]}

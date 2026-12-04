@@ -17,26 +17,31 @@
 """Tests for the Terria folder of the ERA5 forecast inputs."""
 import pathlib
 
-from eddie_antarctica.sea_ice.era5_inputs_layer import inputs_catalog
+from eddie_antarctica.sea_ice.era5_inputs_layer import LOOKBACK_WEEKS, inputs_catalog
 from eddie_antarctica.sea_ice.inputs import sic_data_from_era5
 
 STYLES_DIR = pathlib.Path(__file__).resolve().parents[2] / "src" / "static" / "geo"
 
 
 def test_inputs_catalog_names_the_folder_with_the_newest_inputs_day(tmp_path: pathlib.Path) -> None:
-    """One folder, named after the newest inputs folder, with one 4326 layer per published input, each styled."""
+    """One folder named after the newest inputs, holding a dated folder per week the model reads, newest first."""
     (tmp_path / "sic_inputs_2026-11-29").mkdir()
     (tmp_path / "sic_inputs_2026-12-06").mkdir()
 
     [group] = inputs_catalog(tmp_path, "http://geo")["catalog"]
 
     assert group["name"] == "Input layers for this week (06/12/26)"
-    layers = group["members"]
-    assert [item["layers"] for item in layers] == [
-        f"era5_{short}" for short in sic_data_from_era5.ERA5_CDS_RENAME if short != "lsm"]
+    assert [week["name"] for week in group["members"]] == [
+        "Week ending 06/12/26", "Week ending 29/11/26", "Week ending 22/11/26", "Week ending 15/11/26"]
+    assert len(group["members"]) == LOOKBACK_WEEKS
+    shorts = [short for short in sic_data_from_era5.ERA5_CDS_RENAME if short != "lsm"]
+    for lag, week in enumerate(group["members"], start=1):
+        assert [item["layers"] for item in week["members"]] == [f"era5_{short}_lag{lag}" for short in shorts]
+    layers = [item for week in group["members"] for item in week["members"]]
     assert {item["url"] for item in layers} == {"http://geo/geoserver/sea_ice_inputs/wms"}
     assert {item["crs"] for item in layers} == {"EPSG:4326"}
     assert all((STYLES_DIR / f"{item['styles']}.sld").exists() for item in layers)
+    assert all("doi.org/10.24381/cds.adbb2d47" in item["description"] for item in [group, *layers])
 
 
 def test_inputs_catalog_has_no_date_before_the_first_inputs(tmp_path: pathlib.Path) -> None:
