@@ -32,15 +32,13 @@ import pandas as pd
 import xarray as xr
 
 from eddie import geoserver
+from eddie_antarctica.sea_ice.era5_inputs_layer import INPUTS_WORKSPACE
 from eddie_antarctica.sea_ice.inputs import sic_data_from_era5, sic_data_from_nsidc
 from eddie_antarctica.sea_ice.model import sic_data_from_nc, sic_gnn_model, sic_to_nc
 from eddie_antarctica.sea_ice.sea_ice_forecast_layer import (
     cells_layer_name, diff_layer_name, forecast_run, layer_name, observed_layer_name, run_layer_name)
 
 log = logging.getLogger(__name__)
-
-# Not the core's input_layers, which the core lists flat in Terria; catalog.json lists these under Input Layers.
-INPUTS_WORKSPACE = "sea_ice_inputs"
 
 
 def add_forecast_to_geoserver(nc_path: pathlib.Path, nsidc_path: pathlib.Path) -> None:

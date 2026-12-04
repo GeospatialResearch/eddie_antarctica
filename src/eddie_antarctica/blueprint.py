@@ -29,6 +29,7 @@ from eddie.check_celery_alive import check_celery_alive
 from eddie_antarctica import tasks
 from eddie_antarctica.config import EnvVariable
 from eddie_antarctica.ice_sheet.ice_data_from_nc import SERIES_COLUMN, VARIABLES, point_series
+from eddie_antarctica.sea_ice.era5_inputs_layer import inputs_catalog
 from eddie_antarctica.sea_ice.model.sic_data_from_raster import sic_forecast_series
 from eddie_antarctica.sea_ice.sea_ice_forecast_layer import CHART_METHODS, TIMESERIES_ROUTE, runs_catalog
 from eddie_antarctica.wms_point import point_from_get_feature_info
@@ -83,6 +84,23 @@ def sea_ice_forecast_runs() -> Response:
     catalog = runs_catalog(EnvVariable.FORECAST_NETCDF_DIR, geoserver_url, published,
                            EnvVariable.SEA_ICE_INPUTS_DIR)
     return jsonify(catalog)
+
+
+@blueprint.route('/sea-ice-inputs.json')
+def sea_ice_inputs() -> Response:
+    """
+    Return a Terria init file holding this week's ERA5 forecast input layers, in a folder named with their day.
+
+    The static catalog's Input Layers > Sea ice folder loads it when opened.
+    Supported methods: GET
+
+    Returns
+    -------
+    Response
+        The HTTP Response. Expect OK carrying ``{"catalog": [one group of six layers]}``.
+    """
+    geoserver_url = EnvVariable.EDDIE_PUBLIC_URL or f"{EnvVariable.GEOSERVER_HOST}:{EnvVariable.GEOSERVER_PORT}"
+    return jsonify(inputs_catalog(EnvVariable.SEA_ICE_INPUTS_DIR, geoserver_url))
 
 
 @blueprint.route('/sea-ice-timeseries')

@@ -156,71 +156,10 @@
       "name": "Input Layers",
       "members": [
         {
-          "type": "group",
+          "type": "terria-reference",
           "name": "Sea ice",
-          "members": [
-            {
-              "type": "group",
-              "name": "Input layers for this week",
-              "description": "The ECMWF ERA5 weather fields the newest sea ice forecast was run on, on the model's 1-degree grid, exactly as fetched, for the last day of input data: the day before the forecast's week 1 begins. Replaced every Monday with the new forecast.",
-              "members": [
-                {
-                  "type": "wms",
-                  "name": "10 m wind, eastward component",
-                  "description": "Daily mean eastward (u) wind 10 m above the surface, in metres per second. Positive blows towards the east.",
-                  "url": "$GEOSERVER_URL/geoserver/sea_ice_inputs/wms",
-                  "layers": "era5_u10",
-                  "styles": "era5_wind_component",
-                  "crs": "EPSG:4326"
-                },
-                {
-                  "type": "wms",
-                  "name": "10 m wind, northward component",
-                  "description": "Daily mean northward (v) wind 10 m above the surface, in metres per second. Positive blows towards the north.",
-                  "url": "$GEOSERVER_URL/geoserver/sea_ice_inputs/wms",
-                  "layers": "era5_v10",
-                  "styles": "era5_wind_component",
-                  "crs": "EPSG:4326"
-                },
-                {
-                  "type": "wms",
-                  "name": "2 m air temperature",
-                  "description": "Daily mean air temperature 2 m above the surface. The legend is in degrees Celsius, from -70 ℃ to 20 ℃.",
-                  "url": "$GEOSERVER_URL/geoserver/sea_ice_inputs/wms",
-                  "layers": "era5_t2m",
-                  "styles": "era5_t2m",
-                  "crs": "EPSG:4326"
-                },
-                {
-                  "type": "wms",
-                  "name": "Mean sea level pressure",
-                  "description": "Daily mean pressure at sea level. The legend is in hectopascals, from 940 hPa to 1040 hPa.",
-                  "url": "$GEOSERVER_URL/geoserver/sea_ice_inputs/wms",
-                  "layers": "era5_msl",
-                  "styles": "era5_msl",
-                  "crs": "EPSG:4326"
-                },
-                {
-                  "type": "wms",
-                  "name": "Total precipitation",
-                  "description": "Rain and snow that fell over the day, as millimetres of water. Cells under 0.1 mm are left clear.",
-                  "url": "$GEOSERVER_URL/geoserver/sea_ice_inputs/wms",
-                  "layers": "era5_tp",
-                  "styles": "era5_tp",
-                  "crs": "EPSG:4326"
-                },
-                {
-                  "type": "wms",
-                  "name": "Sea surface temperature",
-                  "description": "Daily mean sea surface temperature. The legend is in degrees Celsius, from -2 ℃ to 20 ℃. Land is left clear.",
-                  "url": "$GEOSERVER_URL/geoserver/sea_ice_inputs/wms",
-                  "layers": "era5_sst",
-                  "styles": "era5_sst",
-                  "crs": "EPSG:4326"
-                }
-              ]
-            }
-          ]
+          "url": "$BACKEND_URL/sea-ice-inputs.json",
+          "isGroup": true
         }
       ]
     }
