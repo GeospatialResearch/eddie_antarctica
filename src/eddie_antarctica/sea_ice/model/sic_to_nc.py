@@ -137,20 +137,25 @@ def forecast_to_nc(forecast: np.ndarray, inputs: xr.Dataset, out_dir: pathlib.Pa
     return to_cf_netcdf(sic, out_dir / f"sic_forecast_{n_weeks}w_{times[0]:%Y-%m-%d}.nc")
 
 
-def nc_to_gtiff(nc_path: pathlib.Path, gtiff_path: pathlib.Path, week: int = -1) -> pathlib.Path:
+def nc_to_gtiff(nc_path: pathlib.Path, gtiff_path: pathlib.Path, week: Union[int, slice] = -1,
+                variable: str = VARIABLE) -> pathlib.Path:
     """
-    Write one week of the forecast as the single-band GeoTIFF GeoServer publishes.
+    Write one time step of a forecast or model inputs file as the single-band GeoTIFF GeoServer publishes.
 
     Parameters
     ----------
     nc_path : pathlib.Path
-        A forecast ``sic(time, lat, lon)`` in EPSG:4326, such as ``forecast_to_nc`` writes. Its longitudes
-        must span the globe, in either the 0..359 or -180..179 convention, and either latitude order.
+        A ``(time, lat, lon)`` file in EPSG:4326, such as ``forecast_to_nc`` writes or one of the model's daily
+        inputs. Its longitudes must span the globe, in either the 0..359 or -180..179 convention, and either
+        latitude order.
     gtiff_path : pathlib.Path
         Where to write the GeoTIFF. Its stem becomes the GeoServer layer name when it is
         published from ``src/static/geo``.
-    week : int
-        Index into ``time`` of the week to write; the last by default.
+    week : Union[int, slice]
+        Index into ``time`` of the step to write (a week of the forecast, a day of the inputs); the last by default.
+        A slice writes the mean of its steps.
+    variable : str
+        The variable to write; the forecast's by default.
 
     Returns
     -------
@@ -158,7 +163,9 @@ def nc_to_gtiff(nc_path: pathlib.Path, gtiff_path: pathlib.Path, week: int = -1)
         The written GeoTIFF.
     """
     with xr.open_dataset(nc_path, decode_coords="all") as dataset:
-        sic = dataset[VARIABLE].isel(time=week)
+        sic = dataset[variable].isel(time=week)
+        if "time" in sic.dims:
+            sic = sic.mean("time", keep_attrs=True)
         # Normalise to -180..180, north up, whatever order the file is in, so GeoServer gets a standard grid.
         sic = sic.assign_coords(lon=((sic.lon + 180) % 360) - 180).sortby("lon").sortby("lat", ascending=False)
         # Copy the edge columns across the 180 line (last one to the far west, first one to the far east),

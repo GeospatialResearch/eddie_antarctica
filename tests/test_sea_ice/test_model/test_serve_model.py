@@ -28,7 +28,9 @@ import pytest
 import rasterio as rio
 import xarray as xr
 
+from eddie_antarctica.sea_ice.inputs import sic_data_from_era5
 from eddie_antarctica.sea_ice.model import sic_to_nc
+from tests.test_sea_ice.test_inputs.test_main_sea_ice_inputs import daily
 from tests.test_sea_ice.test_inputs.test_sic_data_from_nsidc import XY, cdr_file
 from tests.test_sea_ice.test_model.test_sic_to_nc import (
     INPUT_TIMES, LATITUDES, LONGITUDES, N_WEEKS, encoded_forecast, model_inputs, node, nsidc_mask)
@@ -50,11 +52,15 @@ def fixture_published(monkeypatch: pytest.MonkeyPatch) -> Iterator[Dict[str, Lis
     ------
     Dict[str, List[float]]
         ``{layer name: values at (10, -41) and (30.3, -42)}``, in publishing order, read while the GeoTIFF still exists.
-        Its names are also what the stand-in lists as already in GeoServer.
+        Its names are also what the stand-in lists as already in GeoServer. The stand-in also keeps each layer's
+        workspace (``workspaces``) and the workspaces it was asked to create (``created``).
     """
     published = {}
+    workspaces = {}
+    created = []
 
-    def add_gtiff_to_geoserver(gtiff_path: Path, _workspace: str, layer: str) -> None:
+    def add_gtiff_to_geoserver(gtiff_path: Path, workspace: str, layer: str) -> None:
+        workspaces[layer] = workspace
         with rio.open(gtiff_path) as raster:
             points = [(10.0, -41.0), (30.3, -42.0)]
             if raster.crs.to_epsg() != 4326:  # the observed week stays on NSIDC's polar grid
@@ -62,10 +68,16 @@ def fixture_published(monkeypatch: pytest.MonkeyPatch) -> Iterator[Dict[str, Lis
                 points = list(zip(*to_raster.transform(*zip(*points))))
             published[layer] = [float(value[0]) for value in raster.sample(points)]
 
-    monkeypatch.setitem(sys.modules, "eddie.geoserver", types.SimpleNamespace(
+    stub = types.SimpleNamespace(
         add_gtiff_to_geoserver=add_gtiff_to_geoserver,
+        create_workspace_if_not_exists=created.append,
+        workspaces=workspaces,
+        created=created,
         raster_layers=types.SimpleNamespace(get_workspace_raster_layers=lambda _workspace: list(published)),
-        Workspaces=types.SimpleNamespace(STATIC_FILES_WORKSPACE="static_files")))
+        Workspaces=types.SimpleNamespace(STATIC_FILES_WORKSPACE="static_files"))
+    monkeypatch.setitem(sys.modules, "eddie.geoserver", stub)
+    # Once anything has imported the real module, ``from eddie import geoserver`` reads the package attribute.
+    monkeypatch.setattr(importlib.import_module("eddie"), "geoserver", stub, raising=False)
     sys.modules.pop(SERVE_MODEL, None)
     yield published
     sys.modules.pop(SERVE_MODEL, None)
@@ -198,3 +210,21 @@ def test_each_runs_week_1_is_published_as_observed_and_beside_its_forecast_once_
     assert published["sic_diff_2023-12-25"][1] == np.round((week1 - np.float32(observed)) * 100)
     # The forecast it subtracts from is published too, untouched but for the whole percents.
     assert published["sic_cells_2023-12-25"][1] == np.floor(week1 * 100 + 1e-3)
+
+
+def test_the_inputs_run_publishes_the_last_week_of_each_era5_field_in_its_own_workspace(
+        published: Dict[str, List[float]], tmp_path: Path) -> None:
+    """The weekly run publishes the last week of each ERA5 input, averaged as the model sees it."""
+    days = pd.date_range("2025-06-03", periods=28)
+    for index, name in enumerate(sic_data_from_era5.ERA5_VARS):
+        daily(name, days, 100.0 * index).to_netcdf(tmp_path / f"{name}.nc")
+
+    importlib.import_module(SERVE_MODEL).add_inputs_to_geoserver(tmp_path)
+
+    layers = ["era5_u10", "era5_v10", "era5_t2m", "era5_msl", "era5_tp", "era5_sst"]
+    assert list(published) == layers
+    # The mean of the last 7 days (21..27), not the last day or the whole folder.
+    assert [published[layer] for layer in layers] == [[100.0 * index + 24] * 2 for index in range(6)]
+    stub = sys.modules["eddie.geoserver"]
+    assert stub.created == ["sea_ice_inputs"]
+    assert {stub.workspaces[layer] for layer in layers} == {"sea_ice_inputs"}

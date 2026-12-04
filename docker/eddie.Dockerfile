@@ -33,10 +33,6 @@ COPY lib/ lib
 # lib/eddie versions itself from git tags, and its .git is not copied in (as the core's own src/Dockerfile does)
 ENV SETUPTOOLS_SCM_PRETEND_VERSION_FOR_EDDIE=5.0.0.dev0
 RUN pip install lib/eddie
-# Install this plugin so the core finds it through its "eddie.plugins" entry point
-COPY pyproject.toml README.md LICENSE ./
-COPY src src/
-RUN pip install --no-deps .
 
 RUN <<EOF
     # Export conda environment
@@ -101,6 +97,12 @@ EOF
 
 # Copy python virtual environment from build layer
 COPY --chown=root:root --chmod=555 --from=build /venv /venv
+
+# Install this plugin so the core finds it through its "eddie.plugins" entry point.
+# Here, not in the build stage, so a code change doesn't repack the whole environment.
+COPY pyproject.toml README.md LICENSE ./
+COPY src/eddie_antarctica src/eddie_antarctica/
+RUN /venv/bin/python -m pip install --no-deps --no-cache-dir .
 
 # Copy source files and essential runtime files
 COPY --chown=root:root --chmod=444 selected_polygon.geojson .
