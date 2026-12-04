@@ -23,7 +23,9 @@ import re
 import pytest
 import pathlib
 
+from eddie.geoserver import Workspaces
 from eddie_antarctica.sea_ice import sea_ice_forecast_layer
+from eddie_antarctica.sea_ice.inputs import sic_data_from_era5
 
 CATALOG_PATH = pathlib.Path(__file__).resolve().parent.parent /  "terriajs" / "catalog.json"
 CONFIG_PATH = pathlib.Path(__file__).resolve().parent.parent / "terriajs" / "client_config.json"
@@ -65,6 +67,25 @@ def test_sea_ice_forecast_process_is_listed() -> None:
         "url": "$BACKEND_URL/sea-ice-forecast-runs.json",
         "isGroup": True,
     }]
+
+
+def test_sea_ice_input_layers_are_listed() -> None:
+    """
+    The last group is the core's Input Layers, so Terria merges the two; it holds one layer per ERA5 forecast input.
+
+    The names, workspace and grid are the ones serve_model publishes them under.
+    """
+    catalog = json.loads(CATALOG_PATH.read_text())
+    group = catalog["catalog"][-1]
+    assert group["name"] == Workspaces.INPUT_LAYERS_WORKSPACE.replace("_", " ").title()
+    sea_ice = [member for member in group["members"] if member["name"] == "Sea ice"]
+    week = [member for member in sea_ice[0]["members"] if member["name"] == "Input layers for this week"]
+    layers = week[0]["members"]
+
+    assert [item["layers"] for item in layers] == [
+        f"era5_{short}" for short in sic_data_from_era5.ERA5_CDS_RENAME if short != "lsm"]
+    assert {item["crs"] for item in layers} == {"EPSG:4326"}
+    assert {item["url"] for item in layers} == {"$GEOSERVER_URL/geoserver/sea_ice_inputs/wms"}
 
 
 def test_every_catalog_style_has_an_sld() -> None:
