@@ -17,7 +17,7 @@
 
 
 """
-The Terria folder for the ERA5 forecast inputs ``serve_model`` publishes each Monday, named with their day.
+The Terria folder for the ERA5 forecast inputs ``serve_model`` publishes each Monday, named with their week's last day.
 
 Kept free of the model, Celery and env vars, so the web app can serve it and it tests alone.
 """
@@ -31,26 +31,27 @@ INPUTS_WORKSPACE = "sea_ice_inputs"
 # Short ERA5 name: (Terria name, style, description), in the order sic_data_from_era5 fetches them, land mask left out.
 ERA5_ITEMS = {
     "u10": ("10 m wind, eastward component", "era5_wind_component",
-            "Daily mean eastward (u) wind 10 m above the surface, in metres per second. Positive blows towards the "
+            "Weekly mean eastward (u) wind 10 m above the surface, in metres per second. Positive blows towards the "
             "east."),
     "v10": ("10 m wind, northward component", "era5_wind_component",
-            "Daily mean northward (v) wind 10 m above the surface, in metres per second. Positive blows towards the "
+            "Weekly mean northward (v) wind 10 m above the surface, in metres per second. Positive blows towards the "
             "north."),
     "t2m": ("2 m air temperature", "era5_t2m",
-            "Daily mean air temperature 2 m above the surface. The legend is in degrees Celsius, from -70 ℃ to 20 ℃."),
+            "Weekly mean air temperature 2 m above the surface. The legend is in degrees Celsius, from -70 ℃ to 20 ℃."),
     "msl": ("Mean sea level pressure", "era5_msl",
-            "Daily mean pressure at sea level. The legend is in hectopascals, from 940 hPa to 1040 hPa."),
+            "Weekly mean pressure at sea level. The legend is in hectopascals, from 940 hPa to 1040 hPa."),
     "tp": ("Total precipitation", "era5_tp",
-           "Rain and snow that fell over the day, as millimetres of water. Cells under 0.1 mm are left clear."),
+           "Rain and snow per day, averaged over the week, as millimetres of water. Cells under 0.1 mm are left "
+           "clear."),
     "sst": ("Sea surface temperature", "era5_sst",
-            "Daily mean sea surface temperature. The legend is in degrees Celsius, from -2 ℃ to 20 ℃. Land is left "
+            "Weekly mean sea surface temperature. The legend is in degrees Celsius, from -2 ℃ to 20 ℃. Land is left "
             "clear."),
 }
 
 
 def inputs_catalog(inputs_dir: pathlib.Path, geoserver_url: str) -> Dict[str, Any]:
     """
-    Build the Terria init file holding this week's ERA5 input layers, in one folder named with their day.
+    Build the Terria init file holding this week's ERA5 input layers, in one folder named with their week's last day.
 
     Parameters
     ----------
@@ -63,7 +64,7 @@ def inputs_catalog(inputs_dir: pathlib.Path, geoserver_url: str) -> Dict[str, An
     -------
     Dict[str, Any]
         ``{"catalog": [one group]}``, the group named "Input layers for this week (dd/mm/yy)" after the newest inputs
-        folder's last day, the day the layers show, or with no date before the first inputs are fetched.
+        folder's last day, the end of the week the layers show, or with no date before the first inputs are fetched.
     """
     # ponytail: assumes the newest inputs folder is the one the published run used; a forecast that failed after its
     # inputs were fetched leaves last week's layers under this week's date until the next run.
@@ -73,8 +74,8 @@ def inputs_catalog(inputs_dir: pathlib.Path, geoserver_url: str) -> Dict[str, An
         "type": "group",
         "name": f"Input layers for this week ({day:%d/%m/%y})" if day else "Input layers for this week",
         "description": "The ECMWF ERA5 weather fields the newest sea ice forecast was run on, on the model's 1-degree "
-                       "grid, exactly as fetched, for the last day of input data: the day before the forecast's week "
-                       "1 begins. Replaced every Monday with the new forecast.",
+                       "grid, averaged over the last week of input data as the model sees it: the week before the "
+                       "forecast's week 1 begins. Replaced every Monday with the new forecast.",
         "members": [{
             "type": "wms",
             "name": name,
