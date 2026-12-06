@@ -23,7 +23,6 @@ import re
 import pytest
 import pathlib
 
-from eddie.geoserver import Workspaces
 from eddie_antarctica.sea_ice import sea_ice_forecast_layer
 
 CATALOG_PATH = pathlib.Path(__file__).resolve().parent.parent /  "terriajs" / "catalog.json"
@@ -76,7 +75,8 @@ def test_sea_ice_input_layers_are_listed() -> None:
     """
     catalog = json.loads(CATALOG_PATH.read_text())
     group = catalog["catalog"][-1]
-    assert group["name"] == Workspaces.INPUT_LAYERS_WORKSPACE.replace("_", " ").title()
+    # The core's Terria title for its input_layers workspace; importing it would need the core's env vars.
+    assert group["name"] == "Input Layers"
     assert group["members"] == [{"type": "terria-reference", "name": "Sea ice",
                                  "url": "$BACKEND_URL/sea-ice-inputs.json", "isGroup": True}]
 
