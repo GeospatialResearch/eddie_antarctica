@@ -40,6 +40,9 @@ from eddie_antarctica.sea_ice.sea_ice_forecast_layer import (
 
 log = logging.getLogger(__name__)
 
+# Not the core's input_layers, which the core lists flat in Terria; catalog.json lists these under Input Layers.
+INPUTS_WORKSPACE = "sea_ice_inputs"
+
 
 def add_forecast_to_geoserver(nc_path: pathlib.Path, nsidc_path: pathlib.Path) -> None:
     """
