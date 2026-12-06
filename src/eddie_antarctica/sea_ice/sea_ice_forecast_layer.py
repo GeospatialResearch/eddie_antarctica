@@ -26,6 +26,11 @@ PERCENT_STYLE = "sic_forecast_8w_percent"
 # Style of each run's forecast-minus-observed week 1, ``src/static/geo/sic_forecast_diff.sld``.
 DIFF_STYLE = "sic_forecast_diff"
 
+# Every run's week 1 stacked into one layer with a time dimension (``serve_model.add_runs_mosaic_to_geoserver``), in a
+# workspace of its own so the core doesn't list it under Terria's Static Files.
+RUNS_WORKSPACE = "sea_ice_runs"
+RUNS_MOSAIC = "sic_forecast_week1_runs"
+
 # Chart route in ``eddie_antarctica/blueprint.py``; Terria appends the GetFeatureInfo query to it.
 TIMESERIES_ROUTE = "/sea-ice-forecast-timeseries"
 
