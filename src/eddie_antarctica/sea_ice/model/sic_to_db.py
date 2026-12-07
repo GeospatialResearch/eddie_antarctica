@@ -112,10 +112,10 @@ def forecast_rows(forecast: pathlib.Path) -> List[Dict[str, Any]]:
     valid_dates = [day.date() for day in pd.DatetimeIndex(percent["time"].values)]
     run = {"run_week1": datetime.date.fromisoformat(forecast_run(forecast)[1]), "valid_dates": valid_dates,
            "written_at": written_at(forecast)}
-    values = percent.values
+    values, lats, lons = percent.values, percent["lat"].values.astype(int), percent["lon"].values.astype(int)
     rows = []
     for i, j in np.argwhere(~np.isnan(values).all(axis=2)):
-        lat, lon = int(percent["lat"][i]), int(percent["lon"][j])
+        lat, lon = int(lats[i]), int(lons[j])
         rows.append({**run, "lat": lat, "lon": lon, "geometry": f"SRID=4326;POINT({lon} {lat})",
                      "sic": [None if np.isnan(value) else int(value) for value in values[i, j]]})
     return rows
