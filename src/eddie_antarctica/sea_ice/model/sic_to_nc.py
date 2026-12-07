@@ -260,6 +260,25 @@ def cells_gtiff(nc_path: pathlib.Path, gtiff_path: pathlib.Path, week: int, nsid
     return gtiff_path
 
 
+def whole_percent(concentration: xr.DataArray) -> xr.DataArray:
+    """
+    Turn concentration 0..1 into whole percents, rounded down, the 8-bit values kept for every run.
+
+    Parameters
+    ----------
+    concentration : xarray.DataArray
+        Sea ice concentration 0..1, NaN where there is none.
+
+    Returns
+    -------
+    xarray.DataArray
+        0..100 as floats, NaN kept.
+    """
+    # Rounded down, a value is in the same colour band of the style as before: its bounds are whole percents.
+    # The nudge keeps a whole percent stored just under itself in float32 (0.3 is 0.29999998) from dropping one.
+    return np.floor(concentration * 100 + 1e-3)
+
+
 def percent_gtiff(gtiff_path: pathlib.Path) -> pathlib.Path:
     """
     Rewrite a ``display_gtiff`` or ``cells_gtiff`` GeoTIFF as whole percents, about fifty times smaller, for layers
@@ -277,9 +296,7 @@ def percent_gtiff(gtiff_path: pathlib.Path) -> pathlib.Path:
         ``sic_forecast_8w_percent.sld``.
     """
     with rioxarray.open_rasterio(gtiff_path, masked=True) as grid:
-        # Rounded down, a value is in the same colour band of the style as before: its bounds are whole percents.
-        # The nudge keeps a whole percent stored just under itself in float32 (0.3 is 0.29999998) from dropping one.
-        percent = np.floor(grid.load() * 100 + 1e-3).fillna(PERCENT_NODATA).astype("uint8")
+        percent = whole_percent(grid.load()).fillna(PERCENT_NODATA).astype("uint8")
     percent.encoding.clear()
     percent.rio.write_nodata(PERCENT_NODATA, inplace=True).rio.to_raster(gtiff_path, compress="DEFLATE", predictor=2)
     return gtiff_path

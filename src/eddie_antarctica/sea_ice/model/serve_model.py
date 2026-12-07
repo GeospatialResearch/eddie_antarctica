@@ -20,8 +20,8 @@
 Publish the sea ice forecast to GeoServer as map layers: step 4 of the weekly pipeline.
 
 The weekly layer names never change, so the layers Terria already shows follow the newest forecast. Every run, and
-every run's observed week 1, is also kept under its own dated names for the runs folder, and every run's week 1 is
-stacked into one layer with a time dimension, for Terria's time slider.
+every run's observed week 1, is also kept under its own dated names for the runs folder, and each week's newest
+forecast is stacked into one layer with a time dimension, for Terria's time slider.
 Each ERA5 input is published too, one weekly mean per week the model reads, in its own workspace, replaced by each
 new run.
 """
@@ -41,7 +41,7 @@ from eddie_antarctica.sea_ice.inputs import sic_data_from_era5, sic_data_from_ns
 from eddie_antarctica.sea_ice.model import sic_data_from_nc, sic_gnn_model, sic_to_nc
 from eddie_antarctica.sea_ice.sea_ice_forecast_layer import (
     RUNS_MOSAIC, RUNS_WORKSPACE, cells_layer_name, diff_layer_name, forecast_run, layer_name, observed_layer_name,
-    run_layer_name)
+    run_layer_name, timeline)
 
 log = logging.getLogger(__name__)
 
@@ -51,7 +51,7 @@ MOSAIC_PROPERTIES = {
                           "PropertyCollectors=TimestampFileNameExtractorSPI[timeregex](time)\n",
     "timeregex.properties": "regex=[0-9]{8}\n",
 }
-# Turns the mosaic's time on for WMS, one listed time per run, which Terria shows as a time slider.
+# Turns the mosaic's time on for WMS, one listed time per week, which Terria shows as a time slider.
 TIME_DIMENSION = ('<coverage><metadata><entry key="time"><dimensionInfo><enabled>true</enabled>'
                   '<presentation>LIST</presentation><units>ISO8601</units></dimensionInfo></entry></metadata>'
                   '</coverage>')
@@ -93,7 +93,7 @@ def add_runs_to_geoserver(directory: pathlib.Path, nsidc_path: pathlib.Path) -> 
     can't be read is logged and skipped, so it doesn't hold back the runs after it. Values are whole percent (0 to 100),
      rounded down. The full-precision forecast is in the point chart.
 
-    Once a run is published, or while there is no ``RUNS_MOSAIC`` yet, every run's week 1 is stacked again
+    Once a run is published, or while there is no ``RUNS_MOSAIC`` yet, the timeline is stacked again
     (``add_runs_mosaic_to_geoserver``).
 
     Parameters
@@ -126,10 +126,12 @@ def add_runs_to_geoserver(directory: pathlib.Path, nsidc_path: pathlib.Path) -> 
 
 def add_runs_mosaic_to_geoserver(directory: pathlib.Path, nsidc_path: pathlib.Path) -> None:
     """
-    Stack every forecast run's week 1 into one layer, ``RUNS_MOSAIC``, with a time dimension: each run's week 1 date.
+    Stack each forecast week into one layer, ``RUNS_MOSAIC``, with a time dimension: the date each week is valid on.
 
-    It is a GeoServer ImageMosaic of the same whole-percent layers the runs folder shows, one granule per run, which
-    replaces the last one. A run that can't be read is logged and left out. A mosaic whose time can't be turned on is
+    Each week comes from the newest run covering it (``sea_ice_forecast_layer.timeline``), so the slider runs from
+    the oldest run's week 1 to the newest run's last week with no gaps between runs. It is a GeoServer ImageMosaic of
+    the same whole-percent layers the runs folder shows, one granule per week, which replaces the last one. A week
+    that can't be read is logged and left out. A mosaic whose time can't be turned on is
     deleted, so the next publish builds it again.
 
     Parameters
@@ -152,13 +154,12 @@ def add_runs_mosaic_to_geoserver(directory: pathlib.Path, nsidc_path: pathlib.Pa
         with zipfile.ZipFile(mosaic_zip, "w") as mosaic:
             for name, text in MOSAIC_PROPERTIES.items():
                 mosaic.writestr(name, text)
-            for forecast in sorted(directory.glob(sic_data_from_nc.FORECAST_GLOB)):
-                week1 = forecast_run(forecast)[1]
+            for date, forecast, week in timeline(directory.glob(sic_data_from_nc.FORECAST_GLOB)):
                 try:
                     gtiff = sic_to_nc.percent_gtiff(sic_to_nc.display_gtiff(
-                        forecast, pathlib.Path(tmp_dir) / f"{RUNS_MOSAIC}_{week1.replace('-', '')}.tif", 0, nsidc_path))
+                        forecast, pathlib.Path(tmp_dir) / f"{RUNS_MOSAIC}_{date:%Y%m%d}.tif", week, nsidc_path))
                 except (OSError, ValueError):
-                    log.warning("Sea ice forecast run %s left out of %s", forecast, RUNS_MOSAIC, exc_info=True)
+                    log.warning("Week %s of %s left out of %s", week + 1, forecast, RUNS_MOSAIC, exc_info=True)
                     continue
                 mosaic.write(gtiff, gtiff.name)
                 granules += 1

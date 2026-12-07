@@ -206,9 +206,13 @@ def fixture_puts(published: Dict[str, List[float]],  # pylint: disable=unused-ar
     return puts
 
 
-def test_every_runs_week_1_is_stacked_into_one_layer_with_a_time_slider(
+def test_each_weeks_newest_forecast_is_stacked_into_one_layer_with_a_time_slider(
         published: Dict[str, List[float]], puts: List[Dict[str, Any]], tmp_path: Path) -> None:
-    """Each run's week 1 is one dated granule of an ImageMosaic, so Terria shows one layer with a time slider."""
+    """
+    Each week on the timeline is one dated granule of an ImageMosaic, from the newest run covering it.
+
+    So Terria shows one layer with a time slider: past weeks as their newest run forecast them, then the newest run.
+    """
     old = encoded_forecast() + 0.05
     sic_to_nc.forecast_to_nc(old, model_inputs().assign_coords(time=INPUT_TIMES - pd.Timedelta(weeks=1)), tmp_path)
     nc_path = sic_to_nc.forecast_to_nc(encoded_forecast(), model_inputs(), tmp_path)
@@ -216,33 +220,36 @@ def test_every_runs_week_1_is_stacked_into_one_layer_with_a_time_slider(
 
     importlib.import_module(SERVE_MODEL).add_runs_to_geoserver(nc_path.parent, nsidc_path)
 
-    store = "http://geoserver:8080/geoserver/rest/workspaces/sea_ice_runs/coveragestores/sic_forecast_week1_runs"
+    store = "http://geoserver:8080/geoserver/rest/workspaces/sea_ice_runs/coveragestores/sic_forecast_timeline"
     assert [put["url"] for put in puts] == [f"{store}/file.imagemosaic",
-                                            f"{store}/coverages/sic_forecast_week1_runs"]
-    assert puts[0]["params"] == {"coverageName": "sic_forecast_week1_runs"}
+                                            f"{store}/coverages/sic_forecast_timeline"]
+    assert puts[0]["params"] == {"coverageName": "sic_forecast_timeline"}
     assert "sea_ice_runs" in sys.modules["eddie.geoserver"].created
     granules = sorted(puts[0]["files"].glob("*.tif"))
-    assert [granule.name for granule in granules] == ["sic_forecast_week1_runs_20231225.tif",
-                                                      "sic_forecast_week1_runs_20240101.tif"]
+    new_weeks = pd.date_range("2024-01-01", periods=N_WEEKS, freq="7D")
+    assert [granule.name for granule in granules] == ["sic_forecast_timeline_20231225.tif"] + [
+        f"sic_forecast_timeline_{week:%Y%m%d}.tif" for week in new_weeks]
     # GeoServer reads each granule's time from the one match of this regex in its name; no match is no granule.
     regex = (puts[0]["files"] / "timeregex.properties").read_text().strip().removeprefix("regex=")
-    assert [re.findall(regex, granule.name) for granule in granules] == [["20231225"], ["20240101"]]
+    assert [re.findall(regex, granule.name) for granule in granules] == [["20231225"]] + [
+        [f"{week:%Y%m%d}"] for week in new_weeks]
     assert "TimestampFileNameExtractorSPI[timeregex]" in (puts[0]["files"] / "indexer.properties").read_text()
-    # Each granule is that run's own week 1 layer, as its runs folder shows it.
-    for granule, week1 in zip(granules, ("2023-12-25", "2024-01-01")):
+    # Each granule is that run's own week layer, as its runs folder shows it: the old run's week 2 onwards is
+    # superseded by the new run.
+    layers = ["sic_forecast_week1_2023-12-25"] + [f"sic_forecast_week{week}_2024-01-01" for week in range(1, N_WEEKS + 1)]
+    for granule, layer in zip(granules, layers):
         with rio.open(granule) as raster:
-            assert [float(value[0]) for value in raster.sample([(10.0, -41.0), (30.3, -42.0)])] == published[
-                f"sic_forecast_week1_{week1}"]
+            assert [float(value[0]) for value in raster.sample([(10.0, -41.0), (30.3, -42.0)])] == published[layer]
     assert '<entry key="time"><dimensionInfo><enabled>true</enabled>' in puts[1]["body"]
 
 
 def test_the_stack_is_rebuilt_with_a_new_run_and_left_alone_without_one(
         published: Dict[str, List[float]], puts: List[Dict[str, Any]], tmp_path: Path) -> None:
-    """With no new run the stack stays as it is; a new run replaces it, with every run's week 1 in it."""
+    """With no new run the stack stays as it is; a new run replaces it, with the whole timeline in it."""
     sic_to_nc.forecast_to_nc(encoded_forecast(), model_inputs().assign_coords(time=INPUT_TIMES - pd.Timedelta(weeks=1)),
                              tmp_path)
     nsidc_path = nsidc_mask(tmp_path / "nsidc.nc", 1.0, np.array([(10.0, 10.0, -41.0, -41.0)]))
-    published.update({f"sic_forecast_week{N_WEEKS}_2023-12-25": [], "sic_forecast_week1_runs": []})
+    published.update({f"sic_forecast_week{N_WEEKS}_2023-12-25": [], "sic_forecast_timeline": []})
     serve_model = importlib.import_module(SERVE_MODEL)
 
     serve_model.add_runs_to_geoserver(tmp_path, nsidc_path)
@@ -251,8 +258,8 @@ def test_the_stack_is_rebuilt_with_a_new_run_and_left_alone_without_one(
     sic_to_nc.forecast_to_nc(encoded_forecast(), model_inputs(), tmp_path)
     serve_model.add_runs_to_geoserver(tmp_path, nsidc_path)
 
-    assert sys.modules["eddie.geoserver"].deleted == [("sea_ice_runs", "sic_forecast_week1_runs")]
-    assert len(list(puts[0]["files"].glob("*.tif"))) == 2
+    assert sys.modules["eddie.geoserver"].deleted == [("sea_ice_runs", "sic_forecast_timeline")]
+    assert len(list(puts[0]["files"].glob("*.tif"))) == 1 + N_WEEKS
 
 
 def test_a_stack_whose_time_cant_be_turned_on_is_deleted_to_be_built_again(
