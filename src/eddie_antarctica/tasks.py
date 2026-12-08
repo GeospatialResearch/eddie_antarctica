@@ -26,14 +26,12 @@ from celery import chain, signals
 from celery.schedules import crontab
 from celery.worker.consumer import Consumer
 import geopandas as gpd
-from sqlalchemy.exc import SQLAlchemyError
 
-from eddie.digitaltwin import setup_environment
 from eddie.digitaltwin.utils import setup_logging
 from eddie.tasks import OnFailureStateTask, app
 from eddie_antarctica.config import EnvVariable
 from eddie_antarctica.sea_ice.inputs import land_mask_from_nsidc, main_sea_ice_inputs
-from eddie_antarctica.sea_ice.model import serve_model, sic_gnn_model, sic_to_db
+from eddie_antarctica.sea_ice.model import serve_model, sic_gnn_model
 from eddie_antarctica.sea_ice.model.sic_data_from_nc import latest_forecast, point_series
 from eddie_antarctica.sea_ice.sea_ice_enum import ChartMethod
 from eddie_antarctica.sea_ice.sea_ice_forecast_layer import timeline_series
@@ -111,18 +109,7 @@ def forecast_sea_ice(inputs_path: str) -> str:
 
 @app.task(base=OnFailureStateTask)
 def publish_sea_ice_runs() -> None:
-    """
-    Store every forecast run on disk in the database, and publish it and its observed week 1, where not done yet.
-
-    Runs no model. Neither step holds back the other: nothing reads the database yet, so its failure is only logged.
-    """
-    engine = setup_environment.get_database()
-    try:
-        sic_to_db.add_runs_to_db(EnvVariable.FORECAST_NETCDF_DIR, engine)
-    except SQLAlchemyError:
-        log.warning("Sea ice forecast runs not stored in the database", exc_info=True)
-    finally:
-        engine.dispose()
+    """Publish every forecast run on disk, and its observed week 1, that GeoServer doesn't hold yet. Runs no model."""
     nsidc_path = EnvVariable.SIC_MODEL_DIR / land_mask_from_nsidc.FILE_NAME
     serve_model.add_runs_to_geoserver(EnvVariable.FORECAST_NETCDF_DIR, nsidc_path)
     serve_model.add_observed_to_geoserver(EnvVariable.FORECAST_NETCDF_DIR, EnvVariable.SEA_ICE_INPUTS_DIR, nsidc_path)
