@@ -15,6 +15,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """Tests for the sea ice forecast WPS process's catalog member and the forecast runs catalog."""
+import datetime
 import json
 import os
 from pathlib import Path
@@ -25,7 +26,10 @@ import pytest
 import xarray as xr
 
 from eddie_antarctica.sea_ice import sea_ice_forecast_layer
+from eddie_antarctica.sea_ice.model import sic_to_nc
+from eddie_antarctica.sea_ice.model.sic_data_from_nc import point_series
 from eddie_antarctica.sea_ice.sea_ice_enum import ChartMethod
+from tests.test_sea_ice.test_model.test_sic_to_nc import INPUT_TIMES, encoded_forecast, model_inputs
 
 
 def test_catalog_item_is_a_charted_wms_layer_for_the_week() -> None:
@@ -230,3 +234,43 @@ def test_the_1_degree_forecast_the_difference_subtracts_follows_it(tmp_path: Pat
         "sic_observed_2026-11-17", "sic_diff_2026-11-17", "sic_cells_2026-11-17", "sic_forecast_week1_2026-11-17"]
     assert members[2]["name"] == "Forecast on 1° cells (17/11/26)"
     assert members[2]["styles"] == "sic_forecast_8w_percent"
+
+
+def test_each_week_on_the_timeline_comes_from_the_newest_run_that_covers_it() -> None:
+    """
+    A run covers the weeks from its own week 1 up to the next run's week 1; the newest run covers all its weeks.
+
+    So a missed run is filled from the run before it, and runs whose dates don't line up never overlap.
+    """
+    runs = [Path(f"sic_forecast_8w_{week1}.nc") for week1 in ("2024-01-08", "2024-01-01", "2024-01-03", "2024-01-24")]
+
+    timeline = sea_ice_forecast_layer.timeline(runs)
+
+    day = datetime.date
+    assert timeline[:5] == [(day(2024, 1, 1), runs[1], 0), (day(2024, 1, 3), runs[2], 0),
+                            (day(2024, 1, 8), runs[0], 0), (day(2024, 1, 15), runs[0], 1), (day(2024, 1, 22), runs[0], 2)]
+    assert timeline[5:] == [(datetime.date(2024, 1, 24) + datetime.timedelta(weeks=week), runs[3], week)
+                            for week in range(8)]
+
+
+def test_the_timeline_chart_strings_the_newest_forecast_for_each_week_together(tmp_path: Path) -> None:
+    """A click on the timeline layer charts one line: each week as the newest run covering it forecast it."""
+    older = sic_to_nc.forecast_to_nc(encoded_forecast() + 0.05, model_inputs().assign_coords(
+        time=INPUT_TIMES - pd.Timedelta(weeks=1)), tmp_path)
+    newer = sic_to_nc.forecast_to_nc(encoded_forecast(), model_inputs(), tmp_path)
+
+    series = sea_ice_forecast_layer.timeline_series(30.3, -42.0, tmp_path, ChartMethod.NEAREST)
+
+    from_older = point_series(30.3, -42.0, older, ChartMethod.NEAREST)
+    from_newer = point_series(30.3, -42.0, newer, ChartMethod.NEAREST)
+    assert series.to_csv(index=False) == pd.concat([from_older[:1], from_newer]).to_csv(index=False)
+
+
+def test_a_run_that_cant_be_read_is_left_out_of_the_timeline_chart(tmp_path: Path) -> None:
+    """One broken file would otherwise break every timeline chart."""
+    (tmp_path / "sic_forecast_8w_2023-12-18.nc").write_text("not a NetCDF file")
+    newer = sic_to_nc.forecast_to_nc(encoded_forecast(), model_inputs(), tmp_path)
+
+    series = sea_ice_forecast_layer.timeline_series(30.3, -42.0, tmp_path, ChartMethod.NEAREST)
+
+    assert series.to_csv(index=False) == point_series(30.3, -42.0, newer, ChartMethod.NEAREST).to_csv(index=False)

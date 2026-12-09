@@ -34,6 +34,7 @@ from eddie_antarctica.sea_ice.inputs import land_mask_from_nsidc, main_sea_ice_i
 from eddie_antarctica.sea_ice.model import serve_model, sic_gnn_model
 from eddie_antarctica.sea_ice.model.sic_data_from_nc import latest_forecast, point_series
 from eddie_antarctica.sea_ice.sea_ice_enum import ChartMethod
+from eddie_antarctica.sea_ice.sea_ice_forecast_layer import timeline_series
 
 setup_logging()
 log = logging.getLogger(__name__)
@@ -121,10 +122,12 @@ def refresh_sea_ice_forecast() -> None:
 
 
 @app.task(base=OnFailureStateTask)
-def sea_ice_forecast_point_series(longitude: float, latitude: float,
-                                  method: ChartMethod = ChartMethod.LINEAR) -> str:
+def sea_ice_forecast_point_series(longitude: float, latitude: float, method: ChartMethod = ChartMethod.LINEAR,
+                                  timeline: bool = False) -> str:
     """
-    Chart the newest forecast at a point: the latest in ``FORECAST_NETCDF_DIR``, else ``FORECAST_NETCDF_LATEST``.
+    Chart the newest forecast at a point, or the timeline of each week's newest forecast.
+
+    The newest forecast is the latest in ``FORECAST_NETCDF_DIR``, else ``FORECAST_NETCDF_LATEST``.
 
     Parameters
     ----------
@@ -135,14 +138,19 @@ def sea_ice_forecast_point_series(longitude: float, latitude: float,
     method : ChartMethod
         ``LINEAR`` charts the blend the smoothed map draws, ``NEAREST`` the clicked model cell. A ``LINEAR`` chart
         is empty where the smoothed map cuts out land.
+    timeline : bool
+        True for ``sea_ice_forecast_layer.timeline_series``, as the timeline layer draws it.
 
     Returns
     -------
     str
         The two-column CSV Terria plots: time, then concentration; just the header off the grid.
     """
-    forecast = latest_forecast(EnvVariable.FORECAST_NETCDF_DIR) or EnvVariable.FORECAST_NETCDF_LATEST
+    nsidc_path = EnvVariable.SIC_MODEL_DIR / land_mask_from_nsidc.FILE_NAME
     # Celery's JSON serialiser delivers the member as its plain string value, so restore the member.
-    series = point_series(longitude, latitude, forecast, ChartMethod(method),
-                          nsidc_path=EnvVariable.SIC_MODEL_DIR / land_mask_from_nsidc.FILE_NAME)
+    if timeline:
+        series = timeline_series(longitude, latitude, EnvVariable.FORECAST_NETCDF_DIR, ChartMethod(method), nsidc_path)
+    else:
+        forecast = latest_forecast(EnvVariable.FORECAST_NETCDF_DIR) or EnvVariable.FORECAST_NETCDF_LATEST
+        series = point_series(longitude, latitude, forecast, ChartMethod(method), nsidc_path=nsidc_path)
     return series.to_csv(index=False)

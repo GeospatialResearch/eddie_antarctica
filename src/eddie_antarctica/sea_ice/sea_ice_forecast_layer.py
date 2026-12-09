@@ -8,15 +8,20 @@ week 1 once there is one.
 """
 import datetime
 import json
+import logging
 import pathlib
 import zoneinfo
-from typing import Any, Dict, List, Tuple, Union
+from typing import Any, Dict, Iterable, List, Tuple, Union
 
 import pandas as pd
 import xarray as xr
 
+from eddie_antarctica.sea_ice.inputs.land_mask_from_nsidc import is_not_sea
 from eddie_antarctica.sea_ice.model import sic_data_from_nc, sic_to_nc
+from eddie_antarctica.sea_ice.model.sic_data_from_nc import TIME_COLUMN, VALUE_COLUMN, point_series
 from eddie_antarctica.sea_ice.sea_ice_enum import ChartMethod
+
+log = logging.getLogger(__name__)
 
 # The SLD every week's layer is drawn with, already in ``src/static/geo``.
 STYLE = "sic_forecast_8w"
@@ -25,6 +30,12 @@ STYLE = "sic_forecast_8w"
 PERCENT_STYLE = "sic_forecast_8w_percent"
 # Style of each run's forecast-minus-observed week 1, ``src/static/geo/sic_forecast_diff.sld``.
 DIFF_STYLE = "sic_forecast_diff"
+
+# Each week's newest forecast (``timeline``) stacked into one layer with a time dimension
+# (``serve_model.add_runs_mosaic_to_geoserver``), in a workspace of its own so the core doesn't list it under Terria's
+# Static Files.
+RUNS_WORKSPACE = "sea_ice_runs"
+RUNS_MOSAIC = "sic_forecast_timeline"
 
 # Chart route in ``eddie_antarctica/blueprint.py``; Terria appends the GetFeatureInfo query to it.
 TIMESERIES_ROUTE = "/sea-ice-forecast-timeseries"
@@ -73,6 +84,71 @@ def forecast_run(forecast: pathlib.Path) -> Tuple[int, str]:
     """
     _, weeks, week1 = forecast.stem.rsplit("_", 2)
     return int(weeks[:-1]), week1
+
+
+def timeline(forecasts: Iterable[pathlib.Path]) -> List[Tuple[datetime.date, pathlib.Path, int]]:
+    """
+    Pick, for each forecast week on the timeline, the newest run that covers it, without opening the runs.
+
+    A run covers the weeks from its own week 1 up to the next run's week 1, and the newest run all of its weeks. So a
+    week a run was missed for comes from the run before, and runs whose dates don't line up never overlap.
+
+    Parameters
+    ----------
+    forecasts : Iterable[pathlib.Path]
+        Forecast runs, ``sic_forecast_<weeks>w_<YYYY-MM-DD of week 1>.nc``, in any order.
+
+    Returns
+    -------
+    List[Tuple[datetime.date, pathlib.Path, int]]
+        Oldest first: each week's date, the run it comes from, and its index into that run's ``time``.
+    """
+    runs = sorted((datetime.date.fromisoformat(week1), n_weeks, forecast)
+                  for forecast in forecasts for n_weeks, week1 in [forecast_run(forecast)])
+    weeks = []
+    for (week1, n_weeks, forecast), (next_week1, _, _) in zip(runs, runs[1:] + [(datetime.date.max, 0, None)]):
+        weeks += [(week1 + datetime.timedelta(weeks=week), forecast, week) for week in range(n_weeks)
+                  if week1 + datetime.timedelta(weeks=week) < next_week1]
+    return weeks
+
+
+def timeline_series(longitude: float, latitude: float, directory: pathlib.Path, method: ChartMethod,
+                    nsidc_path: Union[pathlib.Path, None] = None) -> pd.DataFrame:
+    """
+    Chart the timeline at a point: each week as the newest run covering it forecast it (``timeline``).
+
+    Parameters
+    ----------
+    longitude : float
+        Clicked longitude in degrees.
+    latitude : float
+        Clicked latitude in degrees.
+    directory : pathlib.Path
+        Where the weekly forecast task writes its NetCDF files.
+    method : ChartMethod
+        As for ``sic_data_from_nc.point_series``.
+    nsidc_path : Union[pathlib.Path, None]
+        As for ``sic_data_from_nc.point_series``.
+
+    Returns
+    -------
+    pandas.DataFrame
+        ``sic_data_from_nc.point_series``'s columns, one row per week on the timeline it has a value for. A run that
+        can't be read is logged and left out.
+    """
+    empty = pd.DataFrame(columns=[TIME_COLUMN, VALUE_COLUMN])
+    # Once, not once per run: is_not_sea reads the whole NSIDC-0780 mask.
+    if method == ChartMethod.LINEAR and nsidc_path is not None and is_not_sea(nsidc_path, longitude, latitude):
+        return empty
+    weeks = timeline(directory.glob(sic_data_from_nc.FORECAST_GLOB))
+    series = {}
+    for forecast in dict.fromkeys(forecast for _, forecast, _ in weeks):
+        try:
+            series[forecast] = point_series(longitude, latitude, forecast, method)
+        except (OSError, KeyError, ValueError):
+            log.warning("Sea ice forecast run %s left out of the timeline chart", forecast, exc_info=True)
+    rows = [series[forecast].iloc[week:week + 1] for _, forecast, week in weeks if forecast in series]
+    return pd.concat(rows, ignore_index=True) if rows else empty
 
 
 def run_layer_name(week: int, week1: str) -> str:

@@ -62,7 +62,9 @@ def sea_ice_forecast_timeseries() -> Response:
         method = CHART_METHODS[request.args.get("interpolations") or "nearest neighbor"]
     except (KeyError, ValueError) as request_error:
         return make_response(f"Invalid GetFeatureInfo request: {request_error}", BAD_REQUEST)
-    csv = tasks.sea_ice_forecast_point_series.delay(longitude, latitude, method).get()
+    # The timeline layer asks for the timeline: each week as its newest run forecast it, not the newest run alone.
+    timeline = request.args.get("timeline") == "true"
+    csv = tasks.sea_ice_forecast_point_series.delay(longitude, latitude, method, timeline).get()
     return Response(csv, OK, mimetype="text/csv")
 
 
