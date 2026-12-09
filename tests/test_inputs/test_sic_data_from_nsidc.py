@@ -24,8 +24,7 @@ import rasterio as rio
 import pandas as pd
 import xarray as xr
 
-from eddie_antarctica.sea_ice.inputs import sic_data_from_nsidc
-from eddie_antarctica.sea_ice.model import sic_to_nc
+from eddie_antarctica.inputs import MODEL_LAT, MODEL_LON, sic_data_from_nsidc
 
 # A coarse 250 km EPSG:3412 grid over the Southern Ocean, enough to cover the model's band.
 XY = np.arange(-5_000_000, 5_000_001, 250_000, dtype="float64")
@@ -64,8 +63,8 @@ def test_uniform_ice_regrids_to_the_same_value_on_the_model_grid(tmp_path: Path)
     path = cdr_file(tmp_path, "2025-06-01", np.full((XY.size, XY.size), 0.6))
     sic = sic_data_from_nsidc.build_sic_series([path])
     assert sic.dims == ("time", "lat", "lon")
-    np.testing.assert_array_equal(sic.lat, sic_to_nc.MODEL_LAT)
-    np.testing.assert_array_equal(sic.lon, sic_to_nc.MODEL_LON)
+    np.testing.assert_array_equal(sic.lat, MODEL_LAT)
+    np.testing.assert_array_equal(sic.lon, MODEL_LON)
     assert sic.time.values[0] == np.datetime64("2025-06-01")
     np.testing.assert_allclose(sic.values, 0.6, rtol=1e-6)
 

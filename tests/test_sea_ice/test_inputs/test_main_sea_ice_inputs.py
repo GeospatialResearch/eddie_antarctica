@@ -29,7 +29,8 @@ import pandas as pd
 import pytest
 import xarray as xr
 
-from eddie_antarctica.sea_ice.inputs import main_sea_ice_inputs, sic_data_from_era5, sic_data_from_nsidc
+from eddie_antarctica.inputs import MODEL_LAT, MODEL_LON, sic_data_from_era5, sic_data_from_nsidc
+from eddie_antarctica.sea_ice.inputs import main_sea_ice_inputs
 from eddie_antarctica.sea_ice.model import sic_to_nc
 
 LAST_DAY = datetime.date(2025, 6, 30)
@@ -54,9 +55,9 @@ def daily(name: str, days: pd.DatetimeIndex, value: float) -> xr.DataArray:
         ``(time, lat, lon)``.
     """
     field = (value + np.arange(days.size, dtype="float32"))[:, None, None]
-    field = np.broadcast_to(field, (days.size, sic_to_nc.MODEL_LAT.size, sic_to_nc.MODEL_LON.size))
+    field = np.broadcast_to(field, (days.size, MODEL_LAT.size, MODEL_LON.size))
     return xr.DataArray(field, dims=("time", "lat", "lon"), name=name,
-                        coords={"time": days, "lat": sic_to_nc.MODEL_LAT, "lon": sic_to_nc.MODEL_LON})
+                        coords={"time": days, "lat": MODEL_LAT, "lon": MODEL_LON})
 
 
 def climatology_file(path: Path) -> Path:
@@ -74,10 +75,10 @@ def climatology_file(path: Path) -> Path:
         The written file.
     """
     doy = np.arange(1, 366)
-    field = np.broadcast_to((doy / 1000)[:, None, None], (doy.size, sic_to_nc.MODEL_LAT.size,
-                                                          sic_to_nc.MODEL_LON.size))
+    field = np.broadcast_to((doy / 1000)[:, None, None], (doy.size, MODEL_LAT.size,
+                                                          MODEL_LON.size))
     xr.Dataset({"sic_climatology": (("day_of_year", "lat", "lon"), field.astype("float32"))},
-               coords={"day_of_year": doy, "lat": sic_to_nc.MODEL_LAT, "lon": sic_to_nc.MODEL_LON}
+               coords={"day_of_year": doy, "lat": MODEL_LAT, "lon": MODEL_LON}
                ).to_netcdf(path)
     return path
 
@@ -116,8 +117,8 @@ def test_one_daily_file_per_variable_on_the_model_grid(inputs_dir: Path) -> None
             assert list(inputs.data_vars) == [name]
             assert inputs[name].dtype == np.float32
             assert inputs[name].dims == ("time", "lat", "lon")
-            np.testing.assert_array_equal(inputs.lat, sic_to_nc.MODEL_LAT)
-            np.testing.assert_array_equal(inputs.lon, sic_to_nc.MODEL_LON)
+            np.testing.assert_array_equal(inputs.lat, MODEL_LAT)
+            np.testing.assert_array_equal(inputs.lon, MODEL_LON)
 
 
 def test_days_are_the_most_recent_whole_weeks(inputs_dir: Path) -> None:
@@ -160,12 +161,12 @@ def test_feb_29_is_dropped_and_leap_years_shift_the_day_of_year(tmp_path: Path) 
 def test_climatology_is_aligned_by_coordinate_not_position(tmp_path: Path) -> None:
     """A climatology stored south-last on -180..179 still lines up cell for cell."""
     days = pd.date_range("2025-03-01", periods=2)
-    where = (sic_to_nc.MODEL_LAT[:, None] + 100) / 1000 + sic_to_nc.MODEL_LON[None, :] / 1e6
+    where = (MODEL_LAT[:, None] + 100) / 1000 + MODEL_LON[None, :] / 1e6
     ds = daily("sea_ice_concentration", days, 0.0).to_dataset()
     ds["sea_ice_concentration"] = ds["sea_ice_concentration"] * 0 + where.astype("float32")
     clim = xr.DataArray(np.broadcast_to(where, (365, *where.shape)), dims=("day_of_year", "lat", "lon"),
-                        coords={"day_of_year": np.arange(1, 366), "lat": sic_to_nc.MODEL_LAT,
-                                "lon": sic_to_nc.MODEL_LON})
+                        coords={"day_of_year": np.arange(1, 366), "lat": MODEL_LAT,
+                                "lon": MODEL_LON})
     clim = clim.assign_coords(lon=((clim.lon + 180) % 360) - 180).sortby("lon").sortby("lat", ascending=False)
     clim.astype("float32").to_dataset(name="sic_climatology").to_netcdf(tmp_path / "clim.nc")
 

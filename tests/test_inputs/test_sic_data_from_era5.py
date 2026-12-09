@@ -25,8 +25,7 @@ import pandas as pd
 import pytest
 import xarray as xr
 
-from eddie_antarctica.sea_ice.inputs import sic_data_from_era5
-from eddie_antarctica.sea_ice.model import sic_to_nc
+from eddie_antarctica.inputs import MODEL_LAT, MODEL_LON, sic_data_from_era5
 
 # Two days at two hours each: enough to tell a daily mean from a daily sum.
 HOURS = pd.to_datetime(["2025-06-01T00", "2025-06-01T12", "2025-06-02T00", "2025-06-02T12"])
@@ -81,8 +80,8 @@ def cds_zip(directory: Path) -> Path:
 def test_cds_zip_becomes_daily_long_named_fields_on_the_model_grid(tmp_path: Path) -> None:
     """Instant fields are daily means, precipitation a daily sum, on 50 x 360 at midnight."""
     era5 = sic_data_from_era5.build_era5_series([cds_zip(tmp_path)])
-    np.testing.assert_array_equal(era5.lat, sic_to_nc.MODEL_LAT)
-    np.testing.assert_array_equal(era5.lon, sic_to_nc.MODEL_LON)
+    np.testing.assert_array_equal(era5.lat, MODEL_LAT)
+    np.testing.assert_array_equal(era5.lon, MODEL_LON)
     np.testing.assert_array_equal(era5.time, pd.to_datetime(["2025-06-01", "2025-06-02"]))
     np.testing.assert_allclose(era5["2m_temperature"].isel(lat=0, lon=0), [255.0, 275.0])
     np.testing.assert_allclose(era5["total_precipitation"].isel(lat=0, lon=0), [0.002, 0.002])

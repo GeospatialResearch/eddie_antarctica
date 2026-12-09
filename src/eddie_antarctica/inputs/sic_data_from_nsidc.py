@@ -36,7 +36,7 @@ import rioxarray  # noqa: F401  # pylint: disable=unused-import  # registers .ri
 from scipy.interpolate import griddata
 import xarray as xr
 
-from eddie_antarctica.sea_ice.model.sic_to_nc import MODEL_LAT, MODEL_LON
+from eddie_antarctica.inputs import MODEL_LAT, MODEL_LON
 
 log = logging.getLogger(__name__)
 
