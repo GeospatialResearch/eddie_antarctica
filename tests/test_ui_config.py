@@ -67,6 +67,20 @@ def test_sea_ice_forecast_process_is_listed() -> None:
     }]
 
 
+def test_sea_ice_input_layers_are_listed() -> None:
+    """
+    The last group is the core's Input Layers, so Terria merges the two; its Sea ice folder loads this week's inputs.
+
+    The backend names that folder with the inputs' day, so it is a reference to the plugin's route, not a static group.
+    """
+    catalog = json.loads(CATALOG_PATH.read_text())
+    group = catalog["catalog"][-1]
+    # The core's Terria title for its input_layers workspace; importing it would need the core's env vars.
+    assert group["name"] == "Input Layers"
+    assert group["members"] == [{"type": "terria-reference", "name": "Sea ice",
+                                 "url": "$BACKEND_URL/sea-ice-inputs.json", "isGroup": True}]
+
+
 def test_every_catalog_style_has_an_sld() -> None:
     """GeoServer names each style after its .sld file (eddie add_style), so a catalog style with no such file renders nothing."""
     styles = set(re.findall(r'\\?"styles\\?": *\\?"([^"\\]+)', CATALOG_PATH.read_text()))

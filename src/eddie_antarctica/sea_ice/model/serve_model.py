@@ -21,8 +21,8 @@ Publish the sea ice forecast to GeoServer as map layers: step 4 of the weekly pi
 
 The weekly layer names never change, so the layers Terria already shows follow the newest forecast. Every run, and
 every run's observed week 1, is also kept under its own dated names for the runs folder.
-The last week of each ERA5 input, averaged as the model sees it, is published too, in its own workspace,
-replaced by each new run.
+Each ERA5 input is published too, one weekly mean per week the model reads, in its own workspace, replaced by each
+new run.
 """
 import logging
 import pathlib
@@ -32,15 +32,13 @@ import pandas as pd
 import xarray as xr
 
 from eddie import geoserver
+from eddie_antarctica.sea_ice.era5_inputs_layer import INPUTS_WORKSPACE, LOOKBACK_WEEKS, input_layer_name
 from eddie_antarctica.sea_ice.inputs import sic_data_from_era5, sic_data_from_nsidc
 from eddie_antarctica.sea_ice.model import sic_data_from_nc, sic_gnn_model, sic_to_nc
 from eddie_antarctica.sea_ice.sea_ice_forecast_layer import (
     cells_layer_name, diff_layer_name, forecast_run, layer_name, observed_layer_name, run_layer_name)
 
 log = logging.getLogger(__name__)
-
-# Not the core's input_layers, which the core lists flat in Terria; catalog.json lists these under Input Layers.
-INPUTS_WORKSPACE = "sea_ice_inputs"
 
 
 def add_forecast_to_geoserver(nc_path: pathlib.Path, nsidc_path: pathlib.Path) -> None:
@@ -166,9 +164,10 @@ def add_observed_to_geoserver(forecast_dir: pathlib.Path, inputs_dir: pathlib.Pa
 
 def add_inputs_to_geoserver(inputs_dir: pathlib.Path) -> None:
     """
-    Publish the mean of the last 7 days of each ERA5 input as ``era5_<short name>`` in ``INPUTS_WORKSPACE``.
+    Publish each ERA5 input for each week the model reads as ``era5_<short name>_lag<n>`` in ``INPUTS_WORKSPACE``.
 
-    The model averages its daily inputs into weeks, so this is the last week it ran on.
+    The model averages its daily inputs into weeks and reads the last ``LOOKBACK_WEEKS``, so each layer is one
+    week's mean, ``lag1`` the last week before the forecast.
 
     The names never change, so each run replaces the last run's layers.
 
@@ -183,7 +182,9 @@ def add_inputs_to_geoserver(inputs_dir: pathlib.Path) -> None:
             # The land-sea mask never changes, so it is not a forecast input worth mapping.
             if short == "lsm":
                 continue
-            layer = f"era5_{short}"
-            gtiff = sic_to_nc.nc_to_gtiff(inputs_dir / f"{variable}.nc", pathlib.Path(tmp_dir) / f"{layer}.tif",
-                                          week=slice(-7, None), variable=variable)
-            geoserver.add_gtiff_to_geoserver(gtiff, INPUTS_WORKSPACE, layer)
+            for lag in range(1, LOOKBACK_WEEKS + 1):
+                layer = input_layer_name(short, lag)
+                days = slice(-7 * lag, -7 * (lag - 1) or None)
+                gtiff = sic_to_nc.nc_to_gtiff(inputs_dir / f"{variable}.nc", pathlib.Path(tmp_dir) / f"{layer}.tif",
+                                              week=days, variable=variable)
+                geoserver.add_gtiff_to_geoserver(gtiff, INPUTS_WORKSPACE, layer)
