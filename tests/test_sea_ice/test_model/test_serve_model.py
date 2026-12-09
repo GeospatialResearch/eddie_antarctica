@@ -17,15 +17,18 @@
 """Tests for publishing the weekly forecast's map layers."""
 import importlib
 from pathlib import Path
+import re
 import sys
 import types
-from typing import Dict, Iterator, List
+from typing import Any, Dict, Iterator, List
+import zipfile
 
 import numpy as np
 import pandas as pd
 import pyproj
 import pytest
 import rasterio as rio
+import requests
 import xarray as xr
 
 from eddie_antarctica.inputs import sic_data_from_era5
@@ -53,11 +56,13 @@ def fixture_published(monkeypatch: pytest.MonkeyPatch) -> Iterator[Dict[str, Lis
     Dict[str, List[float]]
         ``{layer name: values at (10, -41) and (30.3, -42)}``, in publishing order, read while the GeoTIFF still exists.
         Its names are also what the stand-in lists as already in GeoServer. The stand-in also keeps each layer's
-        workspace (``workspaces``) and the workspaces it was asked to create (``created``).
+        workspace (``workspaces``), the workspaces it was asked to create (``created``) and the stores it deleted
+        (``deleted``).
     """
     published = {}
     workspaces = {}
     created = []
+    deleted = []
 
     def add_gtiff_to_geoserver(gtiff_path: Path, workspace: str, layer: str) -> None:
         workspaces[layer] = workspace
@@ -73,9 +78,17 @@ def fixture_published(monkeypatch: pytest.MonkeyPatch) -> Iterator[Dict[str, Lis
         create_workspace_if_not_exists=created.append,
         workspaces=workspaces,
         created=created,
-        raster_layers=types.SimpleNamespace(get_workspace_raster_layers=lambda _workspace: list(published)),
+        deleted=deleted,
+        get_geoserver_url=lambda: "http://geoserver:8080/geoserver/rest",
+        raster_layers=types.SimpleNamespace(get_workspace_raster_layers=lambda _workspace: list(published),
+                                            delete_store=lambda store, workspace: deleted.append((workspace, store))),
         Workspaces=types.SimpleNamespace(STATIC_FILES_WORKSPACE="static_files"))
     monkeypatch.setitem(sys.modules, "eddie.geoserver", stub)
+    # EnvVariable reads every env var as it is imported.
+    monkeypatch.setitem(sys.modules, "eddie_antarctica.config", types.SimpleNamespace(
+        EnvVariable=types.SimpleNamespace(GEOSERVER_ADMIN_NAME="admin", GEOSERVER_ADMIN_PASSWORD="geoserver")))
+    # No test reaches a real GeoServer; tests that read what was sent use the ``puts`` fixture.
+    monkeypatch.setattr(requests, "put", lambda *_args, **_kwargs: pytest.fail("PUT sent without the puts fixture"))
     # Once anything has imported the real module, ``from eddie import geoserver`` reads the package attribute.
     monkeypatch.setattr(importlib.import_module("eddie"), "geoserver", stub, raising=False)
     sys.modules.pop(SERVE_MODEL, None)
@@ -104,6 +117,7 @@ def test_the_forecast_run_publishes_every_week_layer(published: Dict[str, List[f
         [week[node(10, -41.0)], week[node(30, -42.0)]] for week in forecast.T]
 
 
+@pytest.mark.usefixtures("puts")
 def test_every_run_on_disk_gets_its_own_dated_layers(published: Dict[str, List[float]], tmp_path: Path) -> None:
     """Runs never published, such as last week's before this was added, are published under their week 1 date too."""
     old = encoded_forecast() + 0.05
@@ -123,6 +137,7 @@ def test_every_run_on_disk_gets_its_own_dated_layers(published: Dict[str, List[f
                                np.floor(old.astype("float32")[node(30, -42.0)] * 100), atol=1)
 
 
+@pytest.mark.usefixtures("puts")
 def test_a_run_already_published_is_not_published_again(published: Dict[str, List[float]], tmp_path: Path) -> None:
     """A run's last week is published last, so once it is in GeoServer the whole run is."""
     sic_to_nc.forecast_to_nc(encoded_forecast(), model_inputs().assign_coords(time=INPUT_TIMES - pd.Timedelta(weeks=1)),
@@ -136,6 +151,7 @@ def test_a_run_already_published_is_not_published_again(published: Dict[str, Lis
     assert [layer for layer in published if layer.endswith("_2023-12-25")] == [f"sic_forecast_week{N_WEEKS}_2023-12-25"]
 
 
+@pytest.mark.usefixtures("puts")
 def test_an_unreadable_run_is_logged_and_the_runs_after_it_still_published(
         published: Dict[str, List[float]], tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     """A broken file would otherwise fail the task, and every later run, again each week."""
@@ -148,6 +164,118 @@ def test_an_unreadable_run_is_logged_and_the_runs_after_it_still_published(
     assert f"sic_forecast_week{N_WEEKS}_2024-01-01" in published
     assert "sic_forecast_week1_2023-12-18" not in published
     assert "sic_forecast_8w_2023-12-18.nc" in caplog.text
+
+
+@pytest.fixture(name="puts")
+def fixture_puts(published: Dict[str, List[float]],  # pylint: disable=unused-argument
+                 monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> List[Dict[str, Any]]:
+    """
+    Record the PUTs sent to GeoServer's REST API, which ``add_gtiff_to_geoserver`` doesn't cover.
+
+    Parameters
+    ----------
+    published : Dict[str, List[float]]
+        Installed first, so this stand-in replaces its refusing one.
+    monkeypatch : pytest.MonkeyPatch
+        Installs the stand-in for ``requests.put``.
+    tmp_path : pathlib.Path
+        Where an uploaded zip is unpacked, since the file it was read from is gone once the upload returns.
+
+    Returns
+    -------
+    List[Dict[str, Any]]
+        Each PUT's ``url`` and ``params``, and its ``files`` (an uploaded zip, unpacked) or ``body`` (text).
+    """
+    puts = []
+
+    def put(url: str, data: Any, **kwargs: Any) -> requests.Response:
+        sent = {"url": url, "params": kwargs.get("params")}
+        if isinstance(data, str):
+            sent["body"] = data
+        else:
+            unpacked = tmp_path / "uploaded" / str(len(puts))
+            with zipfile.ZipFile(data) as upload:
+                upload.extractall(unpacked)
+            sent["files"] = unpacked
+        puts.append(sent)
+        response = requests.Response()
+        response.status_code = 500 if sent["url"].endswith("/coverages/refuse") else 200
+        return response
+
+    monkeypatch.setattr(requests, "put", put)
+    return puts
+
+
+def test_each_weeks_newest_forecast_is_stacked_into_one_layer_with_a_time_slider(
+        published: Dict[str, List[float]], puts: List[Dict[str, Any]], tmp_path: Path) -> None:
+    """
+    Each week on the timeline is one dated granule of an ImageMosaic, from the newest run covering it.
+
+    So Terria shows one layer with a time slider: past weeks as their newest run forecast them, then the newest run.
+    """
+    old = encoded_forecast() + 0.05
+    sic_to_nc.forecast_to_nc(old, model_inputs().assign_coords(time=INPUT_TIMES - pd.Timedelta(weeks=1)), tmp_path)
+    nc_path = sic_to_nc.forecast_to_nc(encoded_forecast(), model_inputs(), tmp_path)
+    nsidc_path = nsidc_mask(tmp_path / "nsidc.nc", 1.0, np.array([(10.0, 10.0, -41.0, -41.0)]))
+
+    importlib.import_module(SERVE_MODEL).add_runs_to_geoserver(nc_path.parent, nsidc_path)
+
+    store = "http://geoserver:8080/geoserver/rest/workspaces/sea_ice_runs/coveragestores/sic_forecast_timeline"
+    assert [put["url"] for put in puts] == [f"{store}/file.imagemosaic",
+                                            f"{store}/coverages/sic_forecast_timeline"]
+    assert puts[0]["params"] == {"coverageName": "sic_forecast_timeline"}
+    assert "sea_ice_runs" in sys.modules["eddie.geoserver"].created
+    granules = sorted(puts[0]["files"].glob("*.tif"))
+    new_weeks = pd.date_range("2024-01-01", periods=N_WEEKS, freq="7D")
+    assert [granule.name for granule in granules] == ["sic_forecast_timeline_20231225.tif"] + [
+        f"sic_forecast_timeline_{week:%Y%m%d}.tif" for week in new_weeks]
+    # GeoServer reads each granule's time from the one match of this regex in its name; no match is no granule.
+    regex = (puts[0]["files"] / "timeregex.properties").read_text().strip().removeprefix("regex=")
+    assert [re.findall(regex, granule.name) for granule in granules] == [["20231225"]] + [
+        [f"{week:%Y%m%d}"] for week in new_weeks]
+    assert "TimestampFileNameExtractorSPI[timeregex]" in (puts[0]["files"] / "indexer.properties").read_text()
+    # Each granule is that run's own week layer, as its runs folder shows it: the old run's week 2 onwards is
+    # superseded by the new run.
+    layers = ["sic_forecast_week1_2023-12-25"] + [f"sic_forecast_week{week}_2024-01-01" for week in range(1, N_WEEKS + 1)]
+    for granule, layer in zip(granules, layers):
+        with rio.open(granule) as raster:
+            assert [float(value[0]) for value in raster.sample([(10.0, -41.0), (30.3, -42.0)])] == published[layer]
+    assert '<entry key="time"><dimensionInfo><enabled>true</enabled>' in puts[1]["body"]
+
+
+def test_the_stack_is_rebuilt_with_a_new_run_and_left_alone_without_one(
+        published: Dict[str, List[float]], puts: List[Dict[str, Any]], tmp_path: Path) -> None:
+    """With no new run the stack stays as it is; a new run replaces it, with the whole timeline in it."""
+    sic_to_nc.forecast_to_nc(encoded_forecast(), model_inputs().assign_coords(time=INPUT_TIMES - pd.Timedelta(weeks=1)),
+                             tmp_path)
+    nsidc_path = nsidc_mask(tmp_path / "nsidc.nc", 1.0, np.array([(10.0, 10.0, -41.0, -41.0)]))
+    published.update({f"sic_forecast_week{N_WEEKS}_2023-12-25": [], "sic_forecast_timeline": []})
+    serve_model = importlib.import_module(SERVE_MODEL)
+
+    serve_model.add_runs_to_geoserver(tmp_path, nsidc_path)
+    assert not puts
+
+    sic_to_nc.forecast_to_nc(encoded_forecast(), model_inputs(), tmp_path)
+    serve_model.add_runs_to_geoserver(tmp_path, nsidc_path)
+
+    assert sys.modules["eddie.geoserver"].deleted == [("sea_ice_runs", "sic_forecast_timeline")]
+    assert len(list(puts[0]["files"].glob("*.tif"))) == 1 + N_WEEKS
+
+
+def test_a_stack_whose_time_cant_be_turned_on_is_deleted_to_be_built_again(
+        published: Dict[str, List[float]], puts: List[Dict[str, Any]], tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """Left in place, it would draw every run on top of each other until the next run."""
+    sic_to_nc.forecast_to_nc(encoded_forecast(), model_inputs(), tmp_path)
+    nsidc_path = nsidc_mask(tmp_path / "nsidc.nc", 1.0, np.array([(10.0, 10.0, -41.0, -41.0)]))
+    serve_model = importlib.import_module(SERVE_MODEL)
+    monkeypatch.setattr(serve_model, "RUNS_MOSAIC", "refuse")
+
+    with pytest.raises(requests.HTTPError):
+        serve_model.add_runs_mosaic_to_geoserver(tmp_path, nsidc_path)
+
+    assert len(puts) == 2
+    assert sys.modules["eddie.geoserver"].deleted == [("sea_ice_runs", "refuse")]
 
 
 def inputs_folder(inputs_dir: Path, last_day: str) -> Path:

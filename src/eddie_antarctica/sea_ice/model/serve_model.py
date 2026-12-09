@@ -20,25 +20,41 @@
 Publish the sea ice forecast to GeoServer as map layers: step 4 of the weekly pipeline.
 
 The weekly layer names never change, so the layers Terria already shows follow the newest forecast. Every run, and
-every run's observed week 1, is also kept under its own dated names for the runs folder.
+every run's observed week 1, is also kept under its own dated names for the runs folder, and each week's newest
+forecast is stacked into one layer with a time dimension, for Terria's time slider.
 Each ERA5 input is published too, one weekly mean per week the model reads, in its own workspace, replaced by each
 new run.
 """
 import logging
 import pathlib
 import tempfile
+import zipfile
 
 import pandas as pd
+import requests
 import xarray as xr
 
 from eddie import geoserver
+from eddie_antarctica.config import EnvVariable
 from eddie_antarctica.sea_ice.era5_inputs_layer import INPUTS_WORKSPACE, LOOKBACK_WEEKS, input_layer_name
 from eddie_antarctica.inputs import sic_data_from_era5, sic_data_from_nsidc
 from eddie_antarctica.sea_ice.model import sic_data_from_nc, sic_gnn_model, sic_to_nc
 from eddie_antarctica.sea_ice.sea_ice_forecast_layer import (
-    cells_layer_name, diff_layer_name, forecast_run, layer_name, observed_layer_name, run_layer_name)
+    RUNS_MOSAIC, RUNS_WORKSPACE, cells_layer_name, diff_layer_name, forecast_run, layer_name, observed_layer_name,
+    run_layer_name, timeline)
 
 log = logging.getLogger(__name__)
+
+# GeoServer ImageMosaic config: each granule's time is the one 8 digit date in its file name, YYYYMMDD.
+MOSAIC_PROPERTIES = {
+    "indexer.properties": "TimeAttribute=time\nSchema=*the_geom:Polygon,location:String,time:java.util.Date\n"
+                          "PropertyCollectors=TimestampFileNameExtractorSPI[timeregex](time)\n",
+    "timeregex.properties": "regex=[0-9]{8}\n",
+}
+# Turns the mosaic's time on for WMS, one listed time per week, which Terria shows as a time slider.
+TIME_DIMENSION = ('<coverage><metadata><entry key="time"><dimensionInfo><enabled>true</enabled>'
+                  '<presentation>LIST</presentation><units>ISO8601</units></dimensionInfo></entry></metadata>'
+                  '</coverage>')
 
 
 def add_forecast_to_geoserver(nc_path: pathlib.Path, nsidc_path: pathlib.Path) -> None:
@@ -77,6 +93,9 @@ def add_runs_to_geoserver(directory: pathlib.Path, nsidc_path: pathlib.Path) -> 
     can't be read is logged and skipped, so it doesn't hold back the runs after it. Values are whole percent (0 to 100),
      rounded down. The full-precision forecast is in the point chart.
 
+    Once a run is published, or while there is no ``RUNS_MOSAIC`` yet, the timeline is stacked again
+    (``add_runs_mosaic_to_geoserver``).
+
     Parameters
     ----------
     directory : pathlib.Path
@@ -86,6 +105,7 @@ def add_runs_to_geoserver(directory: pathlib.Path, nsidc_path: pathlib.Path) -> 
     """
     workspace = geoserver.Workspaces.STATIC_FILES_WORKSPACE
     published = set(geoserver.raster_layers.get_workspace_raster_layers(workspace))
+    new_run = False
     with tempfile.TemporaryDirectory() as tmp_dir:
         for forecast in sorted(directory.glob(sic_data_from_nc.FORECAST_GLOB)):
             n_weeks, week1 = forecast_run(forecast)
@@ -97,8 +117,67 @@ def add_runs_to_geoserver(directory: pathlib.Path, nsidc_path: pathlib.Path) -> 
                     gtiff = sic_to_nc.percent_gtiff(sic_to_nc.display_gtiff(
                         forecast, pathlib.Path(tmp_dir) / f"{name}.tif", week - 1, nsidc_path))
                     geoserver.add_gtiff_to_geoserver(gtiff, workspace, gtiff.stem)
+                new_run = True
             except (OSError, ValueError):
                 log.warning("Sea ice forecast run %s not published", forecast, exc_info=True)
+    if new_run or RUNS_MOSAIC not in geoserver.raster_layers.get_workspace_raster_layers(RUNS_WORKSPACE):
+        add_runs_mosaic_to_geoserver(directory, nsidc_path)
+
+
+def add_runs_mosaic_to_geoserver(directory: pathlib.Path, nsidc_path: pathlib.Path) -> None:
+    """
+    Stack each forecast week into one layer, ``RUNS_MOSAIC``, with a time dimension: the date each week is valid on.
+
+    Each week comes from the newest run covering it (``sea_ice_forecast_layer.timeline``), so the slider runs from
+    the oldest run's week 1 to the newest run's last week with no gaps between runs. It is a GeoServer ImageMosaic of
+    the same whole-percent layers the runs folder shows, one granule per week, which replaces the last one. A week
+    that can't be read is logged and left out. A mosaic whose time can't be turned on is
+    deleted, so the next publish builds it again.
+
+    Parameters
+    ----------
+    directory : pathlib.Path
+        Where the weekly forecast task writes its NetCDF files.
+    nsidc_path : pathlib.Path
+        The NSIDC-0780 file ``sic_to_nc.display_gtiff`` cuts the layers with.
+
+    Raises
+    ------
+    requests.RequestException
+        If GeoServer refuses the mosaic or its time dimension.
+    """
+    store = f"{geoserver.get_geoserver_url()}/workspaces/{RUNS_WORKSPACE}/coveragestores/{RUNS_MOSAIC}"
+    auth = (EnvVariable.GEOSERVER_ADMIN_NAME, EnvVariable.GEOSERVER_ADMIN_PASSWORD)
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        mosaic_zip = pathlib.Path(tmp_dir) / f"{RUNS_MOSAIC}.zip"
+        granules = 0
+        with zipfile.ZipFile(mosaic_zip, "w") as mosaic:
+            for name, text in MOSAIC_PROPERTIES.items():
+                mosaic.writestr(name, text)
+            for date, forecast, week in timeline(directory.glob(sic_data_from_nc.FORECAST_GLOB)):
+                try:
+                    gtiff = sic_to_nc.percent_gtiff(sic_to_nc.display_gtiff(
+                        forecast, pathlib.Path(tmp_dir) / f"{RUNS_MOSAIC}_{date:%Y%m%d}.tif", week, nsidc_path))
+                except (OSError, ValueError):
+                    log.warning("Week %s of %s left out of %s", week + 1, forecast, RUNS_MOSAIC, exc_info=True)
+                    continue
+                mosaic.write(gtiff, gtiff.name)
+                granules += 1
+        if not granules:
+            return
+        geoserver.create_workspace_if_not_exists(RUNS_WORKSPACE)
+        if RUNS_MOSAIC in geoserver.raster_layers.get_workspace_raster_layers(RUNS_WORKSPACE):
+            geoserver.raster_layers.delete_store(RUNS_MOSAIC, RUNS_WORKSPACE)
+        with open(mosaic_zip, "rb") as payload:
+            requests.put(f"{store}/file.imagemosaic", data=payload, params={"coverageName": RUNS_MOSAIC},
+                         headers={"Content-type": "application/zip"}, auth=auth, timeout=600).raise_for_status()
+    try:
+        requests.put(f"{store}/coverages/{RUNS_MOSAIC}", data=TIME_DIMENSION, headers={"Content-type": "text/xml"},
+                     auth=auth, timeout=60).raise_for_status()
+    except requests.RequestException:
+        # A mosaic without time draws every run on top of each other; with no mosaic the next publish rebuilds it.
+        geoserver.raster_layers.delete_store(RUNS_MOSAIC, RUNS_WORKSPACE)
+        raise
 
 
 def add_observed_to_geoserver(forecast_dir: pathlib.Path, inputs_dir: pathlib.Path, nsidc_path: pathlib.Path) -> None:
