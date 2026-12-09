@@ -40,8 +40,8 @@ see [Digital-Twins#358](https://github.com/GeospatialResearch/Digital-Twins/issu
 
 1. Clone this repository with its submodule: `git clone --recurse-submodules <repository url>`.
 
-1. Create a file called `api_keys.env` and copy the contents of `api_keys.env.template` into it. The Stats NZ, LINZ
-   and MFE keys can be left blank.
+1. Create a file called `api_keys.env` and copy the contents of `api_keys.env.template` into it. and fill in the blank values with
+   API credentials from the above links.
 
 1. Create a file called `.env` in the project root, copy the contents of `.env.template` and fill in all blank fields
    unless a comment says you can leave it blank.
