@@ -150,6 +150,18 @@
           "url": "$BACKEND_URL/terrain/terrain_lidar"
         }
       ]
+    },
+    {
+      "type": "group",
+      "name": "Input Layers",
+      "members": [
+        {
+          "type": "terria-reference",
+          "name": "Sea ice",
+          "url": "$BACKEND_URL/sea-ice-inputs.json",
+          "isGroup": true
+        }
+      ]
     }
   ],
   "baseMaps": {

@@ -212,19 +212,21 @@ def test_each_runs_week_1_is_published_as_observed_and_beside_its_forecast_once_
     assert published["sic_cells_2023-12-25"][1] == np.floor(week1 * 100 + 1e-3)
 
 
-def test_the_inputs_run_publishes_the_last_week_of_each_era5_field_in_its_own_workspace(
+def test_the_inputs_run_publishes_each_week_the_model_reads_of_each_era5_field_in_its_own_workspace(
         published: Dict[str, List[float]], tmp_path: Path) -> None:
-    """The weekly run publishes the last week of each ERA5 input, averaged as the model sees it."""
+    """The weekly run publishes the 4 weekly means of each ERA5 input the model reads, newest as lag1."""
     days = pd.date_range("2025-06-03", periods=28)
     for index, name in enumerate(sic_data_from_era5.ERA5_VARS):
         daily(name, days, 100.0 * index).to_netcdf(tmp_path / f"{name}.nc")
 
     importlib.import_module(SERVE_MODEL).add_inputs_to_geoserver(tmp_path)
 
-    layers = ["era5_u10", "era5_v10", "era5_t2m", "era5_msl", "era5_tp", "era5_sst"]
+    shorts = ["u10", "v10", "t2m", "msl", "tp", "sst"]
+    layers = [f"era5_{short}_lag{lag}" for short in shorts for lag in (1, 2, 3, 4)]
     assert list(published) == layers
-    # The mean of the last 7 days (21..27), not the last day or the whole folder.
-    assert [published[layer] for layer in layers] == [[100.0 * index + 24] * 2 for index in range(6)]
+    # Each layer is one week's mean of days 0..27: lag1 is days 21..27 (mean 24), lag4 days 0..6 (mean 3).
+    assert [published[layer] for layer in layers] == [
+        [100.0 * index + 24 - 7 * (lag - 1)] * 2 for index in range(6) for lag in (1, 2, 3, 4)]
     stub = sys.modules["eddie.geoserver"]
     assert stub.created == ["sea_ice_inputs"]
     assert {stub.workspaces[layer] for layer in layers} == {"sea_ice_inputs"}
