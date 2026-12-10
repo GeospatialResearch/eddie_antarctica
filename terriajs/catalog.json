@@ -130,12 +130,6 @@
           "identifier": "antarctica.sea_ice_forecast"
         },
         {
-          "type": "terria-reference",
-          "name": "Sea ice forecast runs, by date",
-          "url": "$BACKEND_URL/sea-ice-forecast-runs.json",
-          "isGroup": true
-        },
-        {
           "type": "wms",
           "name": "Sea ice forecast timeline",
           "description": "Every forecast week in one layer, the Smoothed display in whole percents: each week as the newest run that covers it forecast it. A run covers the weeks from its week 1 up to the next run's week 1, and the newest run all eight of its weeks, so the time slider runs from the first run to eight weeks ahead, with no gaps between weekly runs. Click the map to chart that timeline there. Each run's own weeks are in 'Sea ice forecast runs, by date'. Please click the parent 'Sea ice forecast' folder for a detailed description.",
@@ -146,6 +140,12 @@
           "getFeatureInfoUrl": "$BACKEND_URL/sea-ice-forecast-timeseries",
           "getFeatureInfoFormat": {"format": "text/csv", "type": "text"},
           "getFeatureInfoParameters": {"interpolations": "bilinear", "timeline": "true"}
+        },
+        {
+          "type": "terria-reference",
+          "name": "Sea ice forecast runs, by date",
+          "url": "$BACKEND_URL/sea-ice-forecast-runs.json",
+          "isGroup": true
         }
       ]
     },
