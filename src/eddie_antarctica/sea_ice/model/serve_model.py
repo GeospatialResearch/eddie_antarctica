@@ -37,8 +37,8 @@ import xarray as xr
 
 from eddie import geoserver
 from eddie_antarctica.config import EnvVariable
+from eddie_antarctica.era5 import sic_data_from_era5, sic_data_from_nsidc
 from eddie_antarctica.sea_ice.era5_inputs_layer import INPUTS_WORKSPACE, LOOKBACK_WEEKS, input_layer_name
-from eddie_antarctica.sea_ice.inputs import sic_data_from_era5, sic_data_from_nsidc
 from eddie_antarctica.sea_ice.model import sic_data_from_nc, sic_gnn_model, sic_to_nc
 from eddie_antarctica.sea_ice.sea_ice_forecast_layer import (
     RUNS_MOSAIC, RUNS_WORKSPACE, cells_layer_name, diff_layer_name, forecast_run, layer_name, observed_layer_name,

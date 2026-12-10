@@ -54,12 +54,6 @@ PERCENT_NODATA = 255
 # No-data value of the forecast-minus-observed GeoTIFFs (``difference_gtiff``), int16 percentage points.
 DIFF_NODATA = -32768
 
-#: The model's 50 x 360 1-degree grid in its native order: latitude ascending, longitude 0..359.
-#: Each label is the south-west corner of the 4 x 4 block of 0.25-degree cells averaged into it,
-#: as the training data was built (``sic_data_from_nsidc.regrid_to_1deg``, ``sic_data_from_era5.era5_to_1deg``).
-MODEL_LAT = np.arange(-90, -40, dtype="float64")
-MODEL_LON = np.arange(0, 360, dtype="float64")
-
 
 def to_cf_netcdf(data: Union[xr.DataArray, xr.Dataset], path: pathlib.Path) -> pathlib.Path:
     """
