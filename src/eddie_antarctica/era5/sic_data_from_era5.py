@@ -33,7 +33,7 @@ import cdsapi
 import numpy as np
 import xarray as xr
 
-from eddie_antarctica.inputs import MODEL_LAT, MODEL_LON
+from eddie_antarctica.era5 import MODEL_LAT, MODEL_LON
 
 log = logging.getLogger(__name__)
 

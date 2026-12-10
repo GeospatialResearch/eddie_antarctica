@@ -17,7 +17,7 @@
 """Tests for the Terria folder of the ERA5 forecast inputs."""
 import pathlib
 
-from eddie_antarctica.inputs import sic_data_from_era5
+from eddie_antarctica.era5 import sic_data_from_era5
 from eddie_antarctica.sea_ice.era5_inputs_layer import LOOKBACK_WEEKS, inputs_catalog
 
 STYLES_DIR = pathlib.Path(__file__).resolve().parents[2] / "src" / "static" / "geo"

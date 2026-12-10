@@ -34,7 +34,7 @@ from typing import Optional
 import numpy as np
 import xarray as xr
 
-from eddie_antarctica.inputs import sic_data_from_era5, sic_data_from_nsidc
+from eddie_antarctica.era5 import sic_data_from_era5, sic_data_from_nsidc
 
 log = logging.getLogger(__name__)
 

@@ -29,7 +29,7 @@ import pandas as pd
 import pytest
 import xarray as xr
 
-from eddie_antarctica.inputs import MODEL_LAT, MODEL_LON, sic_data_from_era5, sic_data_from_nsidc
+from eddie_antarctica.era5 import MODEL_LAT, MODEL_LON, sic_data_from_era5, sic_data_from_nsidc
 from eddie_antarctica.sea_ice.inputs import main_sea_ice_inputs
 from eddie_antarctica.sea_ice.model import sic_to_nc
 

@@ -24,7 +24,7 @@ import rasterio as rio
 import pandas as pd
 import xarray as xr
 
-from eddie_antarctica.inputs import MODEL_LAT, MODEL_LON, sic_data_from_nsidc
+from eddie_antarctica.era5 import MODEL_LAT, MODEL_LON, sic_data_from_nsidc
 
 # A coarse 250 km EPSG:3412 grid over the Southern Ocean, enough to cover the model's band.
 XY = np.arange(-5_000_000, 5_000_001, 250_000, dtype="float64")

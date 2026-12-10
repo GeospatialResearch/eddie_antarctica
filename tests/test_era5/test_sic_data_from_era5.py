@@ -25,7 +25,7 @@ import pandas as pd
 import pytest
 import xarray as xr
 
-from eddie_antarctica.inputs import MODEL_LAT, MODEL_LON, sic_data_from_era5
+from eddie_antarctica.era5 import MODEL_LAT, MODEL_LON, sic_data_from_era5
 
 # Two days at two hours each: enough to tell a daily mean from a daily sum.
 HOURS = pd.to_datetime(["2025-06-01T00", "2025-06-01T12", "2025-06-02T00", "2025-06-02T12"])
