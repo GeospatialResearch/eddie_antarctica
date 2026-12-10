@@ -31,10 +31,10 @@ import rasterio as rio
 import requests
 import xarray as xr
 
-from eddie_antarctica.sea_ice.inputs import sic_data_from_era5
+from eddie_antarctica.era5 import sic_data_from_era5
 from eddie_antarctica.sea_ice.model import sic_to_nc
 from tests.test_sea_ice.test_inputs.test_main_sea_ice_inputs import daily
-from tests.test_sea_ice.test_inputs.test_sic_data_from_nsidc import XY, cdr_file
+from tests.test_era5.test_sic_data_from_nsidc import XY, cdr_file
 from tests.test_sea_ice.test_model.test_sic_to_nc import (
     INPUT_TIMES, LATITUDES, LONGITUDES, N_WEEKS, encoded_forecast, model_inputs, node, nsidc_mask)
 
