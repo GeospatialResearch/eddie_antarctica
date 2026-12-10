@@ -1,6 +1,7 @@
 Copyright © 2021-2026 Geospatial Research Institute Toi Hangarau
 
 # Antarctic Digital Twin
+![README-bg.png](docs/README-bg.png)
 
 ## Introduction
 An [EDDIE](https://github.com/GeospatialResearch/Digital-Twins) digital twin of Antarctica. A TerriaJS map brings

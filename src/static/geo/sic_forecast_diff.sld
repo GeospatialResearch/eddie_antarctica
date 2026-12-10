@@ -17,14 +17,14 @@
                         </sld:ChannelSelection>
                         <sld:ColorMap type="ramp">
                             <!-- A ramp blends between entries. Anything below -101, no data included, stays clear.
-                                 Within 5 points is drawn pale grey, not clear, so a layer underneath can't show through. -->
+                                 Within 5 points stays clear too: open water is 0 on both, so it covers most of the ocean. -->
                             <sld:ColorMapEntry color="#b2182b" label="No data" quantity="-101" opacity="0"/>
                             <sld:ColorMapEntry color="#b2182b" quantity="-100"/>
                             <sld:ColorMapEntry color="#b2182b" label="Forecast 30+% points lower" quantity="-30"/>
                             <sld:ColorMapEntry color="#ef8a62" label="15% points lower" quantity="-15"/>
                             <sld:ColorMapEntry color="#fddbc7" label="6% points lower" quantity="-6"/>
-                            <sld:ColorMapEntry color="#f7f7f7" label="Within 5% points" quantity="-5"/>
-                            <sld:ColorMapEntry color="#f7f7f7" quantity="5"/>
+                            <sld:ColorMapEntry color="#fddbc7" label="Within 5% points: clear" quantity="-5" opacity="0"/>
+                            <sld:ColorMapEntry color="#d1e5f0" quantity="5" opacity="0"/>
                             <sld:ColorMapEntry color="#d1e5f0" label="6% points higher" quantity="6"/>
                             <sld:ColorMapEntry color="#67a9cf" label="15% points higher" quantity="15"/>
                             <sld:ColorMapEntry color="#2166ac" label="Forecast 30+% points higher" quantity="30"/>
