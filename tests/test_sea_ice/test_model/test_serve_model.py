@@ -31,10 +31,10 @@ import rasterio as rio
 import requests
 import xarray as xr
 
-from eddie_antarctica.sea_ice.inputs import sic_data_from_era5
+from eddie_antarctica.era5 import sic_data_from_era5
 from eddie_antarctica.sea_ice.model import sic_to_nc
 from tests.test_sea_ice.test_inputs.test_main_sea_ice_inputs import daily
-from tests.test_sea_ice.test_inputs.test_sic_data_from_nsidc import XY, cdr_file
+from tests.test_era5.test_sic_data_from_nsidc import XY, cdr_file
 from tests.test_sea_ice.test_model.test_sic_to_nc import (
     INPUT_TIMES, LATITUDES, LONGITUDES, N_WEEKS, encoded_forecast, model_inputs, node, nsidc_mask)
 
@@ -111,6 +111,7 @@ def test_the_forecast_run_publishes_every_week_layer(published: Dict[str, List[f
     forecast = encoded_forecast().astype("float32")
     layers = [f"sic_forecast_week{week}{suffix}" for week in range(1, N_WEEKS + 1) for suffix in ("", "_raw")]
     assert list(published) == layers
+    assert set(sys.modules["eddie.geoserver"].workspaces.values()) == {"static_files"}
     assert np.isnan([published[layer][0] for layer in layers[::2]]).all()
     np.testing.assert_allclose([published[layer][1] for layer in layers[::2]], forecast[node(30, -42.0)], atol=2e-3)
     assert [published[layer] for layer in layers[1::2]] == [
@@ -135,6 +136,10 @@ def test_every_run_on_disk_gets_its_own_dated_layers(published: Dict[str, List[f
     # Rounded down, so the colour band is the same as the unrounded value's. The blend moves the value a little.
     np.testing.assert_allclose([published[layer][1] for layer in old_layers],
                                np.floor(old.astype("float32")[node(30, -42.0)] * 100), atol=1)
+    # In their own workspace, which Terria doesn't list under Static Files; the newest forecast stays there.
+    stub = sys.modules["eddie.geoserver"]
+    assert "sea_ice_runs" in stub.created
+    assert set(stub.workspaces.values()) == {"sea_ice_runs"}
 
 
 @pytest.mark.usefixtures("puts")
@@ -338,6 +343,10 @@ def test_each_runs_week_1_is_published_as_observed_and_beside_its_forecast_once_
     assert published["sic_diff_2023-12-25"][1] == np.round((week1 - np.float32(observed)) * 100)
     # The forecast it subtracts from is published too, untouched but for the whole percents.
     assert published["sic_cells_2023-12-25"][1] == np.floor(week1 * 100 + 1e-3)
+    # Beside their run's layers, out of Terria's Static Files.
+    stub = sys.modules["eddie.geoserver"]
+    assert stub.created == ["sea_ice_runs"]
+    assert set(stub.workspaces.values()) == {"sea_ice_runs"}
 
 
 def test_the_inputs_run_publishes_each_week_the_model_reads_of_each_era5_field_in_its_own_workspace(

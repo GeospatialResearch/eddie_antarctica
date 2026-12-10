@@ -115,7 +115,7 @@ def run_group(week1: str, dates: List[str]) -> Dict[str, Any]:
         "type": "wms",
         "name": f"Sea Ice Forecast on {date} (run 02/12/26 09:14 AM)",
         "description": RAN,
-        "url": f"http://gs:8088/geoserver/static_files/sic_forecast_week{week}_{week1}/wms",
+        "url": f"http://gs:8088/geoserver/sea_ice_runs/sic_forecast_week{week}_{week1}/wms",
         "layers": f"sic_forecast_week{week}_{week1}",
         "styles": "sic_forecast_8w_percent",
         "crs": "EPSG:4326",
@@ -194,7 +194,7 @@ def test_a_run_whose_week_1_has_been_observed_shows_the_observed_week_and_the_fo
         "description": "What the NSIDC satellites measured in the week ending 17/11/2026: the average of its 7 daily "
                        "sea ice concentrations on NSIDC's own 25 km grid, exactly as measured, coloured like the "
                        f"forecast to compare with this run's week 1.{downloaded}",
-        "url": "http://gs:8088/geoserver/static_files/sic_observed_2026-11-17/wms",
+        "url": "http://gs:8088/geoserver/sea_ice_runs/sic_observed_2026-11-17/wms",
         "layers": "sic_observed_2026-11-17",
         "styles": "sic_forecast_8w_percent",
         "crs": "EPSG:4326",
@@ -204,7 +204,7 @@ def test_a_run_whose_week_1_has_been_observed_shows_the_observed_week_and_the_fo
         "description": "This run's forecast for the week ending 17/11/2026 minus what was observed, on the model's "
                        "1° cells (NSIDC regridded as the model sees it), in percentage points: blue where the forecast "
                        f"had too much ice, red where it had too little, pale grey within 5 points. {RAN}.{downloaded}",
-        "url": "http://gs:8088/geoserver/static_files/sic_diff_2026-11-17/wms",
+        "url": "http://gs:8088/geoserver/sea_ice_runs/sic_diff_2026-11-17/wms",
         "layers": "sic_diff_2026-11-17",
         "styles": "sic_forecast_diff",
         "crs": "EPSG:4326",
@@ -212,7 +212,7 @@ def test_a_run_whose_week_1_has_been_observed_shows_the_observed_week_and_the_fo
         "type": "wms",
         "name": "Sea Ice Forecast on 17/11/26 (run 02/12/26 09:14 AM)",
         "description": RAN,
-        "url": "http://gs:8088/geoserver/static_files/sic_forecast_week1_2026-11-17/wms",
+        "url": "http://gs:8088/geoserver/sea_ice_runs/sic_forecast_week1_2026-11-17/wms",
         "layers": "sic_forecast_week1_2026-11-17",
         "styles": "sic_forecast_8w_percent",
         "crs": "EPSG:4326",

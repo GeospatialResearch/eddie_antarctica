@@ -21,7 +21,8 @@ Publish the sea ice forecast to GeoServer as map layers: step 4 of the weekly pi
 
 The weekly layer names never change, so the layers Terria already shows follow the newest forecast. Every run, and
 every run's observed week 1, is also kept under its own dated names for the runs folder, and each week's newest
-forecast is stacked into one layer with a time dimension, for Terria's time slider.
+forecast is stacked into one layer with a time dimension, for Terria's time slider. These are in their own workspace,
+``RUNS_WORKSPACE``, so they don't pile up under Terria's "Static Files".
 Each ERA5 input is published too, one weekly mean per week the model reads, in its own workspace, replaced by each
 new run.
 """
@@ -36,8 +37,8 @@ import xarray as xr
 
 from eddie import geoserver
 from eddie_antarctica.config import EnvVariable
+from eddie_antarctica.era5 import sic_data_from_era5, sic_data_from_nsidc
 from eddie_antarctica.sea_ice.era5_inputs_layer import INPUTS_WORKSPACE, LOOKBACK_WEEKS, input_layer_name
-from eddie_antarctica.sea_ice.inputs import sic_data_from_era5, sic_data_from_nsidc
 from eddie_antarctica.sea_ice.model import sic_data_from_nc, sic_gnn_model, sic_to_nc
 from eddie_antarctica.sea_ice.sea_ice_forecast_layer import (
     RUNS_MOSAIC, RUNS_WORKSPACE, cells_layer_name, diff_layer_name, forecast_run, layer_name, observed_layer_name,
@@ -103,8 +104,8 @@ def add_runs_to_geoserver(directory: pathlib.Path, nsidc_path: pathlib.Path) -> 
     nsidc_path : pathlib.Path
         The NSIDC-0780 file ``sic_to_nc.display_gtiff`` cuts the layers with.
     """
-    workspace = geoserver.Workspaces.STATIC_FILES_WORKSPACE
-    published = set(geoserver.raster_layers.get_workspace_raster_layers(workspace))
+    geoserver.create_workspace_if_not_exists(RUNS_WORKSPACE)
+    published = set(geoserver.raster_layers.get_workspace_raster_layers(RUNS_WORKSPACE))
     new_run = False
     with tempfile.TemporaryDirectory() as tmp_dir:
         for forecast in sorted(directory.glob(sic_data_from_nc.FORECAST_GLOB)):
@@ -116,11 +117,11 @@ def add_runs_to_geoserver(directory: pathlib.Path, nsidc_path: pathlib.Path) -> 
                     name = run_layer_name(week, week1)
                     gtiff = sic_to_nc.percent_gtiff(sic_to_nc.display_gtiff(
                         forecast, pathlib.Path(tmp_dir) / f"{name}.tif", week - 1, nsidc_path))
-                    geoserver.add_gtiff_to_geoserver(gtiff, workspace, gtiff.stem)
+                    geoserver.add_gtiff_to_geoserver(gtiff, RUNS_WORKSPACE, gtiff.stem)
                 new_run = True
             except (OSError, ValueError):
                 log.warning("Sea ice forecast run %s not published", forecast, exc_info=True)
-    if new_run or RUNS_MOSAIC not in geoserver.raster_layers.get_workspace_raster_layers(RUNS_WORKSPACE):
+    if new_run or RUNS_MOSAIC not in published:
         add_runs_mosaic_to_geoserver(directory, nsidc_path)
 
 
@@ -200,8 +201,8 @@ def add_observed_to_geoserver(forecast_dir: pathlib.Path, inputs_dir: pathlib.Pa
     nsidc_path : pathlib.Path
         The NSIDC-0780 file ``sic_to_nc.cells_gtiff`` cuts the land out of the difference with.
     """
-    workspace = geoserver.Workspaces.STATIC_FILES_WORKSPACE
-    published = set(geoserver.raster_layers.get_workspace_raster_layers(workspace))
+    geoserver.create_workspace_if_not_exists(RUNS_WORKSPACE)
+    published = set(geoserver.raster_layers.get_workspace_raster_layers(RUNS_WORKSPACE))
     folders = sorted(inputs_dir.glob("sic_inputs_????-??-??"))
     with tempfile.TemporaryDirectory() as tmp_dir:
         for forecast in sorted(forecast_dir.glob(sic_data_from_nc.FORECAST_GLOB)):
@@ -235,7 +236,7 @@ def add_observed_to_geoserver(forecast_dir: pathlib.Path, inputs_dir: pathlib.Pa
                     diff = sic_to_nc.difference_gtiff(forecast_week1, observed_cells,
                                                       pathlib.Path(tmp_dir) / f"{diff_layer_name(week1)}.tif")
                     for gtiff in (observed, diff, sic_to_nc.percent_gtiff(forecast_week1)):
-                        geoserver.add_gtiff_to_geoserver(gtiff, workspace, gtiff.stem)
+                        geoserver.add_gtiff_to_geoserver(gtiff, RUNS_WORKSPACE, gtiff.stem)
                     break
                 except (OSError, ValueError):
                     log.warning("Observed sea ice in %s not published", folder, exc_info=True)

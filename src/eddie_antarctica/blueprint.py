@@ -31,7 +31,8 @@ from eddie_antarctica.config import EnvVariable
 from eddie_antarctica.ice_sheet.ice_data_from_nc import SERIES_COLUMN, VARIABLES, point_series
 from eddie_antarctica.sea_ice.era5_inputs_layer import inputs_catalog
 from eddie_antarctica.sea_ice.model.sic_data_from_raster import sic_forecast_series
-from eddie_antarctica.sea_ice.sea_ice_forecast_layer import CHART_METHODS, TIMESERIES_ROUTE, runs_catalog
+from eddie_antarctica.sea_ice.sea_ice_forecast_layer import (
+    CHART_METHODS, RUNS_WORKSPACE, TIMESERIES_ROUTE, runs_catalog)
 from eddie_antarctica.wms_point import point_from_get_feature_info
 
 blueprint = Blueprint('eddie_antarctica', __name__)
@@ -81,7 +82,7 @@ def sea_ice_forecast_runs() -> Response:
     Response
         The HTTP Response. Expect OK carrying ``{"catalog": [one group per run, newest first]}``.
     """
-    published = geoserver.raster_layers.get_workspace_raster_layers(geoserver.Workspaces.STATIC_FILES_WORKSPACE)
+    published = geoserver.raster_layers.get_workspace_raster_layers(RUNS_WORKSPACE)
     geoserver_url = EnvVariable.EDDIE_PUBLIC_URL or f"{EnvVariable.GEOSERVER_HOST}:{EnvVariable.GEOSERVER_PORT}"
     catalog = runs_catalog(EnvVariable.FORECAST_NETCDF_DIR, geoserver_url, published,
                            EnvVariable.SEA_ICE_INPUTS_DIR)

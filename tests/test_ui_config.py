@@ -49,8 +49,8 @@ def test_client_config_points_terrain_at_self_hosted_backend() -> None:
 
 
 def test_sea_ice_forecast_process_is_listed() -> None:
-    """Terria lists the antarctica.sea_ice_forecast WPS process (the core namespaces it), every run by date, then the
-    timeline of each week's newest forecast as one layer, which Terria gives a time slider."""
+    """Terria lists the antarctica.sea_ice_forecast WPS process (the core namespaces it), then the timeline of each
+    week's newest forecast as one layer, which Terria gives a time slider, then every run by date."""
     catalog = json.loads(CATALOG_PATH.read_text())
     group = [group for group in catalog["catalog"] if group["name"] == "Sea ice forecast"]
 
@@ -61,14 +61,9 @@ def test_sea_ice_forecast_process_is_listed() -> None:
         "url": "$BACKEND_URL/wps",
         "identifier": "antarctica.sea_ice_forecast",
     }, {
-        "type": "terria-reference",
-        "name": "Sea ice forecast runs, by date",
-        "url": "$BACKEND_URL/sea-ice-forecast-runs.json",
-        "isGroup": True,
-    }, {
         "type": "wms",
         "name": "Sea ice forecast timeline",
-        "description": group[0]["members"][2]["description"],
+        "description": group[0]["members"][1]["description"],
         "url": f"$GEOSERVER_URL/geoserver/{sea_ice_forecast_layer.RUNS_WORKSPACE}/{sea_ice_forecast_layer.RUNS_MOSAIC}/wms",
         "layers": sea_ice_forecast_layer.RUNS_MOSAIC,
         "styles": sea_ice_forecast_layer.PERCENT_STYLE,
@@ -77,6 +72,11 @@ def test_sea_ice_forecast_process_is_listed() -> None:
         "getFeatureInfoUrl": f"$BACKEND_URL{sea_ice_forecast_layer.TIMESERIES_ROUTE}",
         "getFeatureInfoFormat": {"format": "text/csv", "type": "text"},
         "getFeatureInfoParameters": {"interpolations": "bilinear", "timeline": "true"},
+    }, {
+        "type": "terria-reference",
+        "name": "Sea ice forecast runs, by date",
+        "url": "$BACKEND_URL/sea-ice-forecast-runs.json",
+        "isGroup": True,
     }]
 
 

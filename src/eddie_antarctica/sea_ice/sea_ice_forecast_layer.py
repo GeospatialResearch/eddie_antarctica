@@ -31,9 +31,9 @@ PERCENT_STYLE = "sic_forecast_8w_percent"
 # Style of each run's forecast-minus-observed week 1, ``src/static/geo/sic_forecast_diff.sld``.
 DIFF_STYLE = "sic_forecast_diff"
 
-# Each week's newest forecast (``timeline``) stacked into one layer with a time dimension
-# (``serve_model.add_runs_mosaic_to_geoserver``), in a workspace of its own so the core doesn't list it under Terria's
-# Static Files.
+# Every run's dated layers (``runs_catalog``) and each week's newest forecast (``timeline``) stacked into one layer with
+# a time dimension (``serve_model.add_runs_mosaic_to_geoserver``), in a workspace of their own so the core doesn't
+# list them under Terria's Static Files.
 RUNS_WORKSPACE = "sea_ice_runs"
 RUNS_MOSAIC = "sic_forecast_timeline"
 
@@ -299,7 +299,7 @@ def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[st
             "type": "wms",
             "name": name,
             "description": description,
-            "url": f"{geoserver_url}/geoserver/static_files/{layer}/wms",
+            "url": f"{geoserver_url}/geoserver/{RUNS_WORKSPACE}/{layer}/wms",
             "layers": layer,
             "styles": style,
             "crs": "EPSG:4326",

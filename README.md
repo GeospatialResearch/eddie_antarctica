@@ -1,19 +1,17 @@
 Copyright © 2021-2026 Geospatial Research Institute Toi Hangarau
 
-# EDDIE Template
-
-![image](paper/Capture2024.PNG)
+# Antarctic Digital Twin
 
 ## Introduction
-A template repository to be used to quickly start new EDDIE Digital Twin applications.
+An [EDDIE](https://github.com/GeospatialResearch/Digital-Twins) digital twin of Antarctica. A TerriaJS map brings
+together Antarctic data layers and a weekly eight week sea ice concentration forecast.
+
+This repository is the `eddie_antarctica` plugin package. The EDDIE core, in the `lib/eddie` submodule, owns the
+Flask backend and the Celery worker, and loads this package as a plugin.
 
 ## Basic running instructions
 
 The following list defines the basic steps required to set up and run the digital twin.
-
-We recommend basing your application on this template and modifying it to suit your needs.
-You can find a working example of an EDDIE application based on this template at our 
-[Flood Resilience Digital Twin](https://github.com/GeospatialResearch/eddie_floodresilience) repository.
 
 ### Requirements
 
@@ -34,26 +32,22 @@ see [Digital-Twins#358](https://github.com/GeospatialResearch/Digital-Twins/issu
 
 ### Required Credentials:
 
-Create API keys for each of these services. You may need to create an account and log in
-
-* [Stats NZ API Key](https://datafinder.stats.govt.nz/my/api/)
-* [LINZ API Key](https://data.linz.govt.nz/my/api/)
-* [MFE API Key](https://data.mfe.govt.nz/my/api/)
-* [NIWA Application API Key](https://developer.niwa.co.nz/) - Create an app that has the Tide API enabled.
 * [Cesium Ion Access Token](https://ion.cesium.com/tokens)
+* A Copernicus Climate Data Store API key for the sea ice forecast, see
+  [Setting up the sea ice forecast](#setting-up-the-sea-ice-forecast).
 
 ### Starting the Digital Twin application (localhost)
 
-1. Clone this repository to your local machine.
+1. Clone this repository with its submodule: `git clone --recurse-submodules <repository url>`.
 
-1. Create a file called `api_keys.env`, copy the contents of `api_keys.env.template` and fill in the blank values with
+1. Create a file called `api_keys.env` and copy the contents of `api_keys.env.template` into it. and fill in the blank values with
    API credentials from the above links.
 
 1. Create a file called `.env` in the project root, copy the contents of `.env.template` and fill in all blank fields
    unless a comment says you can leave it blank.
    Blank fields to fill in include fields such as `CESIUM_ACCESS_TOKEN` and `POSTGRES_PASSWORD`. `POSTGRES_PASSWORD` can
-   be a password of your choosing. You may modify other configuration variables if needed to suit particular deployment
-   environments.
+   be a password of your choosing. You may modify other configuration variables if needed
+   to suit particular deployment environments.
 
 1. From project root, run the command `docker compose up -d` to run the database, backend web servers, and helper
    services.
@@ -112,8 +106,3 @@ If you are interested in contributing to this project, please see [our contribut
 
 If you run into an issue, bug, or need help with the software, please consider opening an issue or discussion, this will
 be the best way to reach us.
-
-## Setup for FReDT project software developers
-
-[Visit our wiki](https://github.com/GeospatialResearch/Digital-Twins/wiki/) for some instructions on how to set up your
-development machine to work with on the FReDT project.
