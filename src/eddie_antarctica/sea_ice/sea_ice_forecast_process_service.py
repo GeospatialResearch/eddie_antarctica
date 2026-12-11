@@ -1,5 +1,6 @@
-"""Defines the PyWPS process that publishes one week of the sea ice forecast, as Otakaro's MedusaProcessService."""
+"""Defines the PyWPS process that maps one published week of the sea ice forecast, as Otakaro's MedusaProcessService."""
 from pywps import ComplexOutput, Format, LiteralInput, Process, WPSRequest
+from pywps.app.Common import Metadata
 from pywps.response.execute import ExecuteResponse
 
 from eddie_antarctica.config import EnvVariable
@@ -29,6 +30,9 @@ class SeaIceForecastProcessService(Process):
             abstract="Map one week of the 8-week sea ice concentration forecast. Click the map to chart all 8 weeks.",
             inputs=inputs,
             outputs=outputs,
+            # The handler only points at a layer the weekly forecast run already published, so agents may run
+            # it unattended. The role is the wire constant agent adapters read; change it with them.
+            metadata=[Metadata("read", role="urn:eddie:agent-effects")],
             store_supported=True
         )
 

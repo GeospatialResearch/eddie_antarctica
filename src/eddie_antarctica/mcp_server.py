@@ -21,15 +21,19 @@ A dev-only MCP adapter, so any MCP client can use the twin's existing catalog, p
 
 It imports no plugin code: it reads the same init files Terria loads and calls the backend over HTTP. The agent
 names a catalog item and a point, never a URL; the adapter checks the item's click URL against an allowlist and
-builds the request itself. Run it with ``python -m eddie_antarctica.mcp_server``. The port is unauthenticated, so
-it is for trusted local users only.
+builds the request itself. It runs a WPS process only when the process declares that it only reads: each process
+lists its effects as ``ows:Metadata`` with role ``urn:eddie:agent-effects``. Run it with
+``python -m eddie_antarctica.mcp_server``. The port is unauthenticated, so it is for trusted local users only.
 """
+import collections
 import json
 import logging
 import math
+import re
 import threading
+import time
 import urllib.request
-from typing import Dict, Iterable, List, Optional, Set
+from typing import Deque, Dict, Iterable, List, Optional, Set
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from xml.etree import ElementTree
@@ -62,6 +66,21 @@ class EnvVariable(EnvVarBase):  # pylint: disable=too-few-public-methods
 # The only item-supplied click parameters the supported route reads, with the values it accepts.
 ALLOWED_CLICK_PARAMETERS = {"interpolations": {"nearest neighbor", "bilinear"}, "timeline": {"true", "false"}}
 QUERY_TIMEOUT_SECONDS = 30
+RUN_TIMEOUT_SECONDS = 60
+# At most this many Execute attempts per process in any rolling RUN_WINDOW_SECONDS.
+RUNS_PER_WINDOW = 10
+RUN_WINDOW_SECONDS = 60
+# The xlink:role of the ows:Metadata entries in which a process declares its effects, one entry per effect.
+EFFECTS_ROLE = "urn:eddie:agent-effects"
+# The only effects a process may declare and still be run without a person: "read" changes nothing, it only reads
+# published data. Any other effect (publishes, network, compute) needs a person, and no declaration means unreviewed.
+AUTO_RUN_EFFECTS = {"read"}
+# Characters that split WPS KVP DataInputs into inputs (;), a value from its name (=), attributes (@), or the query (&),
+# and % because PyWPS percent-decodes each value after splitting, so %3B would arrive as a ;.
+WPS_SEPARATORS = set(";=@&%")
+OWS = "{http://www.opengis.net/ows/1.1}"
+WPS = "{http://www.opengis.net/wps/1.0.0}"
+XLINK = "{http://www.w3.org/1999/xlink}"
 # Half the side of the GetFeatureInfo box drawn around a point, in degrees: its one pixel is centred on the point.
 HALF_BOX = 0.0005
 
@@ -69,9 +88,12 @@ CATALOG: Dict[str, dict] = {}
 _query_lock = threading.Lock()
 # ponytail: in-memory flag for one dev process; a restart is the operator's "backend work has drained".
 _queries_disabled = threading.Event()
+# Start times of each process's recent Execute attempts, oldest first.
+_runs: Dict[str, Deque[float]] = {}
+_runs_lock = threading.Lock()
 
-mcp = MCPServer("eddie", instructions="Read the digital twin's catalog, query a point on a layer, and look up its "
-                                      "WPS processes. Call list_catalog first to find item IDs.")
+mcp = MCPServer("eddie", instructions="Read the digital twin's catalog, query a point on a layer, and look up and "
+                                      "run its read-only WPS processes. Call list_catalog first to find item IDs.")
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -112,14 +134,41 @@ def _get(url: str, timeout: float) -> bytes:
     Raises
     ------
     ToolError
-        If the backend answers with an error or a redirect, carrying the start of its answer for the agent.
+        If the backend answers with an error or a redirect, carrying the text of its OWS exception, or else the start
+        of its answer, for the agent; or if it cannot be reached.
     """
     try:
         with _OPENER.open(url, timeout=timeout) as response:
             return response.read()
     except HTTPError as error:
-        raise ToolError(f"The backend answered {error.code}: {error.read()[:500].decode('utf-8', 'replace')}") \
+        body = error.read()
+        try:
+            message = "; ".join(_exception_texts(ElementTree.fromstring(body)))
+        except ElementTree.ParseError:
+            message = ""
+        raise ToolError(f"The backend answered {error.code}: {message or body[:500].decode('utf-8', 'replace')}") \
             from error
+    except URLError as error:
+        if isinstance(error.reason, TimeoutError):
+            raise  # The caller decides what a timeout means.
+        raise ToolError(f"The backend could not be reached: {error.reason}") from error
+
+
+def _exception_texts(answer: ElementTree.Element) -> List[str]:
+    """
+    Read the texts of the OWS exceptions in a WPS answer: an ExceptionReport, or a run's ProcessFailed.
+
+    Parameters
+    ----------
+    answer : ElementTree.Element
+        A parsed WPS answer.
+
+    Returns
+    -------
+    List[str]
+        One text per exception; empty if the answer reports none.
+    """
+    return [exception.findtext(f"{OWS}ExceptionText", "").strip() for exception in answer.iter(f"{OWS}Exception")]
 
 
 def _items(members: Iterable[dict], path: str = "") -> Iterable[tuple]:
@@ -282,9 +331,7 @@ def query_point(item_id: str, lon: float, lat: float) -> str:  # pylint: disable
     ------
     ToolError
         If the item is unknown or not queryable, the latitude is out of range, another query is running, the
-        backend times out, or an earlier timeout turned point queries off.
-    URLError
-        If the backend cannot be reached.
+        backend times out or cannot be reached, or an earlier timeout turned point queries off.
     """
     log.info("query_point item_id=%r lon=%r lat=%r", item_id, lon, lat)
     if item_id not in CATALOG:
@@ -319,14 +366,16 @@ def query_point(item_id: str, lon: float, lat: float) -> str:  # pylint: disable
         _query_lock.release()
 
 
-def _wps(request: str, **params: str) -> ElementTree.Element:
+def _wps(request: str, timeout: float = QUERY_TIMEOUT_SECONDS, **params: str) -> ElementTree.Element:
     """
     Send a WPS 1.0.0 KVP request to the backend and parse its XML.
 
     Parameters
     ----------
     request : str
-        GetCapabilities or DescribeProcess.
+        GetCapabilities, DescribeProcess or Execute.
+    timeout : float
+        Seconds to wait for the connection and for each read.
     **params : str
         Extra query parameters.
 
@@ -336,11 +385,135 @@ def _wps(request: str, **params: str) -> ElementTree.Element:
         The parsed answer.
     """
     query = urlencode({"service": "WPS", "version": "1.0.0", "request": request, **params})
-    return ElementTree.fromstring(_get(f"{EnvVariable.INTERNAL_BACKEND_URL}/wps?{query}", QUERY_TIMEOUT_SECONDS))
+    try:
+        return ElementTree.fromstring(_get(f"{EnvVariable.INTERNAL_BACKEND_URL}/wps?{query}", timeout))
+    except ElementTree.ParseError as error:
+        raise ToolError(f"The backend's WPS answer is not XML: {error}") from error
 
 
-OWS = "{http://www.opengis.net/ows/1.1}"
-WPS = "{http://www.opengis.net/wps/1.0.0}"
+def _effects(process: ElementTree.Element) -> List[str]:
+    """
+    Read the effects a process declares, from GetCapabilities or DescribeProcess.
+
+    Parameters
+    ----------
+    process : ElementTree.Element
+        A wps:Process or ProcessDescription.
+
+    Returns
+    -------
+    List[str]
+        Its declared effects, sorted; empty if it declares none.
+    """
+    return sorted({metadata.get(f"{XLINK}title", "") for metadata in process.findall(f"{OWS}Metadata")
+                   if metadata.get(f"{XLINK}role") == EFFECTS_ROLE})
+
+
+def why_not_auto_run(effects: Iterable[str]) -> Optional[str]:
+    """
+    Say why a process with these declared effects may not run without a person, or None if it may.
+
+    Parameters
+    ----------
+    effects : Iterable[str]
+        The effects the process declares.
+
+    Returns
+    -------
+    Optional[str]
+        The reason, or None when the process declares exactly AUTO_RUN_EFFECTS.
+    """
+    effects = set(effects)
+    if not effects:
+        return "it declares no effects, so nobody has reviewed what it does"
+    if effects != AUTO_RUN_EFFECTS:
+        return f"it declares effects that need a person: {', '.join(sorted(effects - AUTO_RUN_EFFECTS))}"
+    return None
+
+
+def _allows(allowed: str, value: str) -> bool:
+    """
+    Check a value against one of describe_process's allowed values.
+
+    Parameters
+    ----------
+    allowed : str
+        A listed value, or a closed numeric Range as "min..max".
+    value : str
+        The agent's value.
+
+    Returns
+    -------
+    bool
+        True if the value is the listed value, or a number within the range.
+    """
+    low, separator, high = allowed.partition("..")
+    try:
+        bounds = (float(low), float(high)) if separator else None
+    except ValueError:
+        bounds = None
+    if bounds is None:
+        return value == allowed
+    try:
+        return bounds[0] <= float(value) <= bounds[1]
+    except ValueError:
+        return False
+
+
+def why_bad_inputs(described: List[dict], inputs: Dict[str, str]) -> Optional[str]:
+    """
+    Say why inputs do not fit a process's description, or None if they do.
+
+    Parameters
+    ----------
+    described : List[dict]
+        The process's inputs, as describe_process reports them.
+    inputs : Dict[str, str]
+        The agent's input values by identifier.
+
+    Returns
+    -------
+    Optional[str]
+        The reason, or None when every input is known and allowed, and every required one is given.
+    """
+    by_id = {described_input["identifier"]: described_input for described_input in described}
+    for name, value in inputs.items():
+        if WPS_SEPARATORS & set(name + value) or not (name + value).isprintable():
+            return f"input {name!r} has one of {''.join(sorted(WPS_SEPARATORS))} or a control character"
+        if name not in by_id:
+            return f"unknown input {name!r}"
+        if by_id[name]["data_type"] == "integer" and not re.fullmatch(r"[+-]?[0-9]+", value):
+            return f"input {name!r} must be an integer"
+        allowed = by_id[name]["allowed_values"]
+        if allowed is not None and not any(_allows(option, value) for option in allowed):
+            return f"input {name!r} must be one of {allowed}"
+    missing = [name for name, described_input in by_id.items() if described_input["required"] and name not in inputs]
+    return f"missing required inputs {missing}" if missing else None
+
+
+def _start_run(identifier: str) -> None:
+    """
+    Record an Execute attempt for a process, unless it has had RUNS_PER_WINDOW in the last RUN_WINDOW_SECONDS.
+
+    Parameters
+    ----------
+    identifier : str
+        The process identifier.
+
+    Raises
+    ------
+    ToolError
+        If the process has reached its limit; nothing is recorded then.
+    """
+    with _runs_lock:
+        now = time.monotonic()
+        started = _runs.setdefault(identifier, collections.deque())
+        while started and started[0] <= now - RUN_WINDOW_SECONDS:
+            started.popleft()
+        if len(started) >= RUNS_PER_WINDOW:
+            raise ToolError(f"{identifier!r} has run {RUNS_PER_WINDOW} times in the last {RUN_WINDOW_SECONDS} s; "
+                            "wait and try again")
+        started.append(now)
 
 
 @mcp.tool()
@@ -351,12 +524,13 @@ def list_processes() -> List[dict]:
     Returns
     -------
     List[dict]
-        One entry per process: identifier, title and abstract.
+        One entry per process: identifier, title, abstract, its declared effects, and whether run_process may run it.
     """
     log.info("list_processes")
     return [{"identifier": process.findtext(f"{OWS}Identifier"), "title": process.findtext(f"{OWS}Title"),
-             "abstract": process.findtext(f"{OWS}Abstract")}
-            for process in _wps("GetCapabilities").iter(f"{WPS}Process")]
+             "abstract": process.findtext(f"{OWS}Abstract"), "effects": effects,
+             "auto_run": why_not_auto_run(effects) is None}
+            for process in _wps("GetCapabilities").iter(f"{WPS}Process") for effects in [_effects(process)]]
 
 
 @mcp.tool()
@@ -372,7 +546,7 @@ def describe_process(identifier: str) -> dict:
     Returns
     -------
     dict
-        identifier, title, abstract and inputs.
+        identifier, title, abstract, effects, auto_run and inputs.
     """
     log.info("describe_process identifier=%r", identifier)
     process = _wps("DescribeProcess", identifier=identifier).find("ProcessDescription")
@@ -393,8 +567,61 @@ def describe_process(identifier: str) -> dict:
             # PyWPS reports minOccurs="1" for an input it fills from DefaultValue.
             "required": int(wps_input.get("minOccurs", "1")) > 0 and default is None,
         })
+    effects = _effects(process)
     return {"identifier": process.findtext(f"{OWS}Identifier"), "title": process.findtext(f"{OWS}Title"),
-            "abstract": process.findtext(f"{OWS}Abstract"), "inputs": inputs}
+            "abstract": process.findtext(f"{OWS}Abstract"), "effects": effects,
+            "auto_run": why_not_auto_run(effects) is None, "inputs": inputs}
+
+
+@mcp.tool()
+def run_process(identifier: str, inputs: Dict[str, str]) -> dict:  # pylint: disable=missing-raises-doc
+    """
+    Run a WPS process that declares it only reads, and return its output: for the sea ice forecast, a Terria item.
+
+    Parameters
+    ----------
+    identifier : str
+        A process identifier from list_processes whose auto_run is true.
+    inputs : Dict[str, str]
+        Input values by identifier, as describe_process lists them; inputs with a default may be left out.
+
+    Returns
+    -------
+    dict
+        The output's JSON; with several outputs, each output's JSON by its identifier.
+
+    Raises
+    ------
+    ToolError
+        If the process is not declared read-only, an input is unknown, missing or not allowed, the process has run
+        too often in the last minute, the run fails or times out, or the backend cannot be reached. Nothing is
+        executed for the first three.
+    """
+    log.info("run_process identifier=%r inputs=%r", identifier, inputs)
+    described = describe_process(identifier)
+    # DescribeProcess answers a list of identifiers, or "all", with every process they name.
+    reason = (f"{identifier!r} is not one process" if described["identifier"] != identifier else None) \
+        or why_not_auto_run(described["effects"]) or why_bad_inputs(described["inputs"], inputs)
+    if reason:
+        raise ToolError(f"{identifier!r} was not run: {reason}")
+    _start_run(identifier)
+    try:
+        answer = _wps("Execute", RUN_TIMEOUT_SECONDS, identifier=identifier,
+                      DataInputs=";".join(f"{name}={value}" for name, value in inputs.items()))
+    except (TimeoutError, URLError) as error:  # A read times out bare; a connect timeout comes wrapped.
+        if not isinstance(getattr(error, "reason", error), TimeoutError):
+            raise
+        raise ToolError(f"The run timed out after {RUN_TIMEOUT_SECONDS} s; it may still finish on the backend") \
+            from error
+    errors = _exception_texts(answer)
+    if errors or answer.find(f".//{WPS}ProcessFailed") is not None:
+        raise ToolError(f"{identifier!r} failed: {'; '.join(errors)}")
+    try:
+        outputs = {output.findtext(f"{OWS}Identifier"): json.loads(output.findtext(f".//{WPS}ComplexData") or "")
+                   for output in answer.iter(f"{WPS}Output")}
+    except ValueError as error:
+        raise ToolError(f"{identifier!r} ran, but an output is not JSON data: {error}") from error
+    return outputs.popitem()[1] if len(outputs) == 1 else outputs
 
 
 if __name__ == "__main__":
