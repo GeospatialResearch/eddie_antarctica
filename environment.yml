@@ -59,6 +59,7 @@ dependencies:
   - pip:
       - geovoronoi==0.4.0
       - gunicorn==25.1.0
+      - mcp==2.3.0 # dev-only MCP adapter, eddie_antarctica/mcp_server.py
       - git+https://github.com/GeospatialResearch/OWSLib.git
       - pywps==4.7.0 # pywps is available in conda but our fork of OWSLib is required for bounding boxes
       # Torch comes from pip because conda's torch 2.14 needs newer libraries than gdal, pyarrow, etc. pinned above.

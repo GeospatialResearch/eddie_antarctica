@@ -41,3 +41,26 @@ services:
   geoserver:
     volumes:
     - ${DATA_DIR_GEOSERVER}:/opt/geoserver_data
+
+  mcp:
+    # Dev-only MCP adapter (src/eddie_antarctica/mcp_server.py) for local agents. It has no login, so it is
+    # published on 127.0.0.1 only and must stay out of shared deployments.
+    build:
+      context: .
+      dockerfile: docker/eddie.Dockerfile
+    entrypoint: ["/venv/bin/python", "-m", "eddie_antarctica.mcp_server"]
+    env_file:
+      - .env
+      - api_keys.env
+      - .env.docker-override
+    environment:
+      # Must equal the $BACKEND_URL terriajs/entrypoint.sh gives Terria, or no layer is queryable.
+      - EDDIE_MCP_PUBLIC_BACKEND_URL=${BACKEND_HOST}:${BACKEND_PORT}
+    ports:
+      - "127.0.0.1:8765:8765"
+    depends_on:
+      # Both init files are read once at start-up.
+      backend:
+        condition: service_healthy
+      terria_map:
+        condition: service_healthy
