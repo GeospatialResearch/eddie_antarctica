@@ -27,7 +27,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from eddie_antarctica.config import EnvVariable
 from eddie_antarctica.sea_ice.model import sic_to_nc
 from eddie_antarctica.sea_ice.sea_ice_enum import ChartMethod
 from tests.test_era5.test_sic_data_from_nsidc import XY, cdr_file
@@ -36,6 +35,8 @@ from tests.test_sea_ice.test_model.test_sic_to_nc import INPUT_TIMES, encoded_fo
 TASKS = "eddie_antarctica.tasks"
 #: Imported by the tasks, bound to the GeoServer stand-in.
 SERVE_MODEL = "eddie_antarctica.sea_ice.model.serve_model"
+#: Imported by the blueprint, bound to the stand-in config.
+PROCESS_SERVICE = "eddie_antarctica.sea_ice.sea_ice_forecast_process_service"
 
 
 @pytest.fixture(name="tasks")
@@ -59,12 +60,14 @@ def fixture_tasks(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[t
                                                                           OnFailureStateTask=celery.Task))
     monkeypatch.setitem(sys.modules, "eddie.digitaltwin.utils", types.SimpleNamespace(setup_logging=lambda: None))
     monkeypatch.setitem(sys.modules, "eddie.geoserver", types.SimpleNamespace())
-    monkeypatch.setattr(EnvVariable, "FORECAST_NETCDF_DIR", tmp_path)
-    monkeypatch.setattr(EnvVariable, "SEA_ICE_INPUTS_DIR", tmp_path)
-    for name in (TASKS, SERVE_MODEL):
+    # EnvVariable reads every env var as it is imported.
+    monkeypatch.setitem(sys.modules, "eddie_antarctica.config", types.SimpleNamespace(EnvVariable=types.SimpleNamespace(
+        FORECAST_NETCDF_DIR=tmp_path, SEA_ICE_INPUTS_DIR=tmp_path, SIC_MODEL_DIR=tmp_path,
+        FORECAST_NETCDF_LATEST=tmp_path / "none.nc", DATA_DIR=tmp_path)))
+    for name in (TASKS, SERVE_MODEL, PROCESS_SERVICE):
         sys.modules.pop(name, None)
     yield importlib.import_module(TASKS)
-    for name in (TASKS, SERVE_MODEL):
+    for name in (TASKS, SERVE_MODEL, PROCESS_SERVICE):
         sys.modules.pop(name, None)
 
 
