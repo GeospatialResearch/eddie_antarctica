@@ -110,6 +110,24 @@ def test_the_observed_week_waits_while_a_day_is_missing(tmp_path: Path) -> None:
     assert sic_data_from_nsidc.observed_week_gtiff(tmp_path, "2025-06-07", tmp_path / "week.tif") is None
 
 
+def test_the_observed_week_at_a_point_is_its_pixels_mean_leaving_flags_out(tmp_path: Path) -> None:
+    """A chart reads the 25 km pixel holding the point, as the map draws it; a flagged day is left out, not 0."""
+    for day, value in zip(pd.date_range("2025-06-01", periods=7), np.arange(0.1, 0.75, 0.1)):
+        sic = np.full((XY.size, XY.size), value)
+        sic[20, 20] = 2.53 if day.day == 1 else value  # the pixel at x = y = 0, the pole, flagged on day 1
+        sic[4, 4] = 2.54  # the pixel holding 45°W 42°S, land every day
+        cdr_file(tmp_path, f"{day:%Y-%m-%d}", sic)
+
+    def at(longitude: float, latitude: float) -> float:
+        return sic_data_from_nsidc.observed_week_at(tmp_path, "2025-06-07", longitude, latitude)
+
+    assert at(45.0, -60.0) == pytest.approx(0.4)
+    assert at(0.0, -89.9) == pytest.approx(np.mean(np.arange(0.2, 0.75, 0.1)))
+    assert np.isnan(at(-45.0, -42.0))  # land all week
+    assert np.isnan(at(0.0, -40.0))  # beyond the grid's edge
+    assert np.isnan(sic_data_from_nsidc.observed_week_at(tmp_path, "2025-06-08", 45.0, -60.0))  # a day short
+
+
 def test_files_already_downloaded_are_not_fetched_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A rerun reuses the raw files it kept, and only fetches the days it does not have yet."""
     names = ["sic_pss25_20250601_F18_icdr_v04r00.nc", "sic_pss25_20250602_F18_icdr_v04r00.nc"]

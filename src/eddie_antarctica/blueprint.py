@@ -19,6 +19,7 @@
 The core app owns ``/``, ``/health-check``, ``/terria-catalog.json`` and ``/wps``.
 """
 from http.client import BAD_REQUEST, NOT_FOUND, OK, SERVICE_UNAVAILABLE
+import re
 
 from flask import Blueprint, Response, current_app, jsonify, make_response, request, send_from_directory
 from rasterio import RasterioIOError
@@ -48,24 +49,29 @@ def sea_ice_forecast_timeseries() -> Response:
     Return the sea ice forecast for the clicked point, as CSV, for layers the sea_ice_forecast process adds.
 
     Terria calls this instead of GeoServer for layers marked ``supportsGetTimeseries``, sending a WMS
-    GetFeatureInfo-shaped query.
+    GetFeatureInfo-shaped query. A past run's layers also send ``run``, its week 1 date, to chart that run beside
+    what was observed.
     Supported methods: GET
 
     Returns
     -------
     Response
-        OK carrying ``text/csv``, or BAD_REQUEST if the GetFeatureInfo parameters are missing or malformed, or
-        ``interpolations`` names no display mode.
+        OK carrying ``text/csv``, or BAD_REQUEST if the GetFeatureInfo parameters are missing or malformed,
+        ``interpolations`` names no display mode, or ``run`` is not a ``YYYY-MM-DD`` date.
     """
     try:
         longitude, latitude = point_from_get_feature_info(request.args)
         # No interpolations: GeoServer draws its default, nearest neighbour, as raw layers added before it was sent.
         method = CHART_METHODS[request.args.get("interpolations") or "nearest neighbor"]
+        run = request.args.get("run")
+        # The run is globbed for its file, so nothing but a date gets through.
+        if run is not None and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", run):
+            raise ValueError(f"run {run!r} is not YYYY-MM-DD")
     except (KeyError, ValueError) as request_error:
         return make_response(f"Invalid GetFeatureInfo request: {request_error}", BAD_REQUEST)
     # The timeline layer asks for the timeline: each week as its newest run forecast it, not the newest run alone.
     timeline = request.args.get("timeline") == "true"
-    csv = tasks.sea_ice_forecast_point_series.delay(longitude, latitude, method, timeline).get()
+    csv = tasks.sea_ice_forecast_point_series.delay(longitude, latitude, method, timeline, run).get()
     return Response(csv, OK, mimetype="text/csv")
 
 
@@ -85,7 +91,7 @@ def sea_ice_forecast_runs() -> Response:
     published = geoserver.raster_layers.get_workspace_raster_layers(RUNS_WORKSPACE)
     geoserver_url = EnvVariable.EDDIE_PUBLIC_URL or f"{EnvVariable.GEOSERVER_HOST}:{EnvVariable.GEOSERVER_PORT}"
     catalog = runs_catalog(EnvVariable.FORECAST_NETCDF_DIR, geoserver_url, published,
-                           EnvVariable.SEA_ICE_INPUTS_DIR)
+                           EnvVariable.SEA_ICE_INPUTS_DIR, EnvVariable.BACKEND_URL)
     return jsonify(catalog)
 
 

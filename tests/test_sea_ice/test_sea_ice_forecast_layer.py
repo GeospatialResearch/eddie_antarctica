@@ -93,6 +93,27 @@ def test_a_runs_layers_are_named_for_its_week_1_date() -> None:
 # 20:14:05 UTC on 01/12/2026, which is 09:14:05 AM on 02/12/2026 in New Zealand (NZDT).
 RUN_MTIME = 1796156045
 RAN = "This forecast was run on 02/12/2026 at 09:14:05 AM"
+# The chart's lines, the first leading the feature-info preview: Terria otherwise draws only the CSV's first.
+FORECAST_FIRST = "Sea ice concentration (fraction),Observed sea ice concentration (fraction)"
+
+
+def chart(name: str, y_columns: str) -> Dict[str, str]:
+    """
+    Spell out a run member's feature-info chart.
+
+    Parameters
+    ----------
+    name : str
+        The member's name, which titles the chart.
+    y_columns : str
+        The CSV columns drawn, comma-separated.
+
+    Returns
+    -------
+    Dict[str, str]
+        The ``featureInfoTemplate``.
+    """
+    return {"template": f'<chart title="{name}" y-columns="{y_columns}">{{{{terria.timeSeries.data}}}}</chart>'}
 
 
 def run_group(week1: str, dates: List[str]) -> Dict[str, Any]:
@@ -119,17 +140,21 @@ def run_group(week1: str, dates: List[str]) -> Dict[str, Any]:
         "layers": f"sic_forecast_week{week}_{week1}",
         "styles": "sic_forecast_8w_percent",
         "crs": "EPSG:4326",
+        "supportsGetTimeseries": True,
+        "getFeatureInfoUrl": "http://be:5000/sea-ice-forecast-timeseries",
+        "getFeatureInfoParameters": {"interpolations": "bilinear", "run": week1},
+        "featureInfoTemplate": chart(f"Sea Ice Forecast on {date} (run 02/12/26 09:14 AM)", FORECAST_FIRST),
     } for week, date in enumerate(dates, start=1)]}
 
 
 def test_runs_catalog_lists_every_published_run_newest_first_each_by_its_own_dates(tmp_path: Path) -> None:
-    """Each run is headed by its week 1 date and numbers its own weeks; a skipped week leaves a gap; nothing charts."""
+    """Each run is headed by its week 1 date and numbers its own weeks; a skipped week leaves a gap; each charts."""
     for week1 in ("2026-11-03", "2026-11-17", "2026-11-24"):
         (tmp_path / f"sic_forecast_8w_{week1}.nc").touch()
         os.utime(tmp_path / f"sic_forecast_8w_{week1}.nc", (RUN_MTIME, RUN_MTIME))
     published = [f"sic_forecast_week8_{week1}" for week1 in ("2026-11-03", "2026-11-17", "2026-11-24")]
 
-    catalog = sea_ice_forecast_layer.runs_catalog(tmp_path, "http://gs:8088", published, tmp_path)
+    catalog = sea_ice_forecast_layer.runs_catalog(tmp_path, "http://gs:8088", published, tmp_path, "http://be:5000")
 
     assert catalog == {"catalog": [
         run_group("2026-11-24", ["24/11/26", "01/12/26", "08/12/26", "15/12/26", "22/12/26", "29/12/26", "05/01/27",
@@ -148,7 +173,7 @@ def test_a_run_says_when_it_was_run_in_new_zealand_time(tmp_path: Path) -> None:
     os.utime(path, (1782893645, 1782893645))  # 08:14:05 UTC on 01/07/2026, NZST (+12)
 
     run, = sea_ice_forecast_layer.runs_catalog(tmp_path, "http://gs:8088", ["sic_forecast_week8_2026-11-24"],
-                                               tmp_path)["catalog"]
+                                               tmp_path, "http://be:5000")["catalog"]
 
     ran = "This forecast was run on 01/07/2026 at 08:14:05 PM"
     assert {run["description"]} | {member["description"] for member in run["members"]} == {ran}
@@ -160,14 +185,15 @@ def test_runs_catalog_leaves_out_runs_not_yet_published(tmp_path: Path) -> None:
     (tmp_path / "sic_forecast_8w_2026-11-24.nc").touch()
 
     catalog = sea_ice_forecast_layer.runs_catalog(tmp_path, "http://gs:8088", ["sic_forecast_week8_2026-11-24"],
-                                                  tmp_path)
+                                                  tmp_path, "http://be:5000")
 
     assert [run["name"] for run in catalog["catalog"]] == ["Forecast from 24/11/26"]
 
 
 def test_runs_catalog_is_empty_before_the_first_forecast(tmp_path: Path) -> None:
     """With no forecast yet the folder opens empty."""
-    assert sea_ice_forecast_layer.runs_catalog(tmp_path, "http://gs:8088", [], tmp_path) == {"catalog": []}
+    assert sea_ice_forecast_layer.runs_catalog(tmp_path, "http://gs:8088", [], tmp_path,
+                                               "http://be:5000") == {"catalog": []}
 
 
 def test_a_run_whose_week_1_has_been_observed_shows_the_observed_week_and_the_forecast_minus_it_first(
@@ -183,7 +209,7 @@ def test_a_run_whose_week_1_has_been_observed_shows_the_observed_week_and_the_fo
         (tmp_path / "raw" / "nsidc" / f"sic_pss25_{day}_F17_icdr_v04r00.nc").touch()
     os.utime(tmp_path / "raw" / "nsidc" / "sic_pss25_20261117_F17_icdr_v04r00.nc", (RUN_MTIME, RUN_MTIME))
 
-    catalog = sea_ice_forecast_layer.runs_catalog(tmp_path, "http://gs:8088", published, tmp_path)
+    catalog = sea_ice_forecast_layer.runs_catalog(tmp_path, "http://gs:8088", published, tmp_path, "http://be:5000")
 
     assert [run["members"][0]["name"] for run in catalog["catalog"]] == [
         "Sea Ice Forecast on 24/11/26 (run 02/12/26 09:14 AM)", "Observed (17/11/26)"]
@@ -198,6 +224,10 @@ def test_a_run_whose_week_1_has_been_observed_shows_the_observed_week_and_the_fo
         "layers": "sic_observed_2026-11-17",
         "styles": "sic_forecast_8w_percent",
         "crs": "EPSG:4326",
+        "supportsGetTimeseries": True,
+        "getFeatureInfoUrl": "http://be:5000/sea-ice-forecast-timeseries",
+        "getFeatureInfoParameters": {"interpolations": "nearest neighbor", "run": "2026-11-17"},
+        "featureInfoTemplate": chart("Observed (17/11/26)", FORECAST_FIRST),
     }, {
         "type": "wms",
         "name": "Forecast minus observed (17/11/26)",
@@ -208,6 +238,10 @@ def test_a_run_whose_week_1_has_been_observed_shows_the_observed_week_and_the_fo
         "layers": "sic_diff_2026-11-17",
         "styles": "sic_forecast_diff",
         "crs": "EPSG:4326",
+        "supportsGetTimeseries": True,
+        "getFeatureInfoUrl": "http://be:5000/sea-ice-forecast-timeseries",
+        "getFeatureInfoParameters": {"interpolations": "nearest neighbor", "run": "2026-11-17"},
+        "featureInfoTemplate": chart("Forecast minus observed (17/11/26)", FORECAST_FIRST),
     }, {
         "type": "wms",
         "name": "Sea Ice Forecast on 17/11/26 (run 02/12/26 09:14 AM)",
@@ -216,6 +250,10 @@ def test_a_run_whose_week_1_has_been_observed_shows_the_observed_week_and_the_fo
         "layers": "sic_forecast_week1_2026-11-17",
         "styles": "sic_forecast_8w_percent",
         "crs": "EPSG:4326",
+        "supportsGetTimeseries": True,
+        "getFeatureInfoUrl": "http://be:5000/sea-ice-forecast-timeseries",
+        "getFeatureInfoParameters": {"interpolations": "bilinear", "run": "2026-11-17"},
+        "featureInfoTemplate": chart("Sea Ice Forecast on 17/11/26 (run 02/12/26 09:14 AM)", FORECAST_FIRST),
     }]
     assert len(catalog["catalog"][1]["members"]) == 10
 
@@ -227,13 +265,16 @@ def test_the_1_degree_forecast_the_difference_subtracts_follows_it(tmp_path: Pat
     published = ["sic_forecast_week8_2026-11-17", "sic_observed_2026-11-17", "sic_diff_2026-11-17",
                  "sic_cells_2026-11-17"]
 
-    catalog = sea_ice_forecast_layer.runs_catalog(tmp_path, "http://gs:8088", published, tmp_path)
+    catalog = sea_ice_forecast_layer.runs_catalog(tmp_path, "http://gs:8088", published, tmp_path, "http://be:5000")
     members = catalog["catalog"][0]["members"]
 
     assert [member["layers"] for member in members[:4]] == [
         "sic_observed_2026-11-17", "sic_diff_2026-11-17", "sic_cells_2026-11-17", "sic_forecast_week1_2026-11-17"]
     assert members[2]["name"] == "Forecast on 1° cells (17/11/26)"
     assert members[2]["styles"] == "sic_forecast_8w_percent"
+    # It charts the model's own cell, as the difference subtracts it, not the blend the weeks chart.
+    assert members[2]["getFeatureInfoParameters"] == {"interpolations": "nearest neighbor", "run": "2026-11-17"}
+    assert members[2]["featureInfoTemplate"] == chart("Forecast on 1° cells (17/11/26)", FORECAST_FIRST)
 
 
 def test_each_week_on_the_timeline_comes_from_the_newest_run_that_covers_it() -> None:

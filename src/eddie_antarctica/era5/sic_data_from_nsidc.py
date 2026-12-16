@@ -188,11 +188,71 @@ def build_sic_series(files: Sequence[Path]) -> xr.DataArray:
                         coords={"time": times, "lat": MODEL_LAT, "lon": MODEL_LON}).sortby("time")
 
 
-def observed_week_gtiff(raw_dir: Path, last_day: str, gtiff_path: Path) -> Optional[Path]:
+def observed_week(raw_dir: Path, last_day: str) -> Optional[xr.DataArray]:
     """
-    Write the mean of the seven daily NRT CDR files ending on ``last_day``, on their own 25 km grid, as measured.
+    Average the seven daily NRT CDR files ending on ``last_day``, on their own 25 km grid, as measured.
 
     Nothing is regridded or filled in: cells flagged as land, coast or pole hole (above 1) or missing are left out.
+
+    Parameters
+    ----------
+    raw_dir : pathlib.Path
+        Where ``daily_sic`` keeps the downloaded ``sic_pss25_YYYYMMDD_*.nc`` files.
+    last_day : str
+        The week's last day, ``YYYY-MM-DD``.
+
+    Returns
+    -------
+    Optional[xarray.DataArray]
+        Concentration 0..1 on the files' ``y``/``x`` (EPSG:3412), NaN where nothing was measured; None while any of
+        the seven days' files is missing.
+    """
+    files = [next(iter(sorted(raw_dir.glob(f"sic_pss25_{day:%Y%m%d}_*.nc"))), None)
+             for day in pd.date_range(end=last_day, periods=7)]
+    if None in files:
+        return None
+    days = []
+    for path in files:
+        with xr.open_dataset(path) as dataset:
+            sic = dataset[NSIDC_CDR_VAR].isel(time=0, drop=True).load()
+        days.append(sic.where(sic <= 1.0))
+    return xr.concat(days, dim="day").mean("day")
+
+
+def observed_week_at(raw_dir: Path, last_day: str, longitude: float, latitude: float) -> float:
+    """
+    Read the observed week (``observed_week``) at a point, from the 25 km pixel holding it, as measured.
+
+    Parameters
+    ----------
+    raw_dir : pathlib.Path
+        Where ``daily_sic`` keeps the downloaded ``sic_pss25_YYYYMMDD_*.nc`` files.
+    last_day : str
+        The week's last day, ``YYYY-MM-DD``.
+    longitude : float
+        Longitude of the point in degrees (EPSG:4326).
+    latitude : float
+        Latitude of the point in degrees (EPSG:4326).
+
+    Returns
+    -------
+    float
+        Concentration 0..1; NaN while any of the seven days' files is missing, off the grid, or where nothing was
+        measured.
+    """
+    week = observed_week(raw_dir, last_day)
+    if week is None:
+        return np.nan
+    x, y = pyproj.Transformer.from_crs("EPSG:4326", "EPSG:3412", always_xy=True).transform(longitude, latitude)
+    try:
+        return float(week.sel(x=x, y=y, method="nearest", tolerance=abs(float(week.x[1] - week.x[0])) / 2))
+    except KeyError:  # farther than half a pixel from the grid
+        return np.nan
+
+
+def observed_week_gtiff(raw_dir: Path, last_day: str, gtiff_path: Path) -> Optional[Path]:
+    """
+    Write the observed week (``observed_week``) as a GeoTIFF, on NSIDC's own 25 km grid, as measured.
 
     Parameters
     ----------
@@ -209,16 +269,9 @@ def observed_week_gtiff(raw_dir: Path, last_day: str, gtiff_path: Path) -> Optio
         ``gtiff_path``, concentration 0..1 in EPSG:3412 and NaN where nothing was measured; None while any of the seven
         days' files is missing.
     """
-    files = [next(iter(sorted(raw_dir.glob(f"sic_pss25_{day:%Y%m%d}_*.nc"))), None)
-             for day in pd.date_range(end=last_day, periods=7)]
-    if None in files:
+    week = observed_week(raw_dir, last_day)
+    if week is None:
         return None
-    days = []
-    for path in files:
-        with xr.open_dataset(path) as dataset:
-            sic = dataset[NSIDC_CDR_VAR].isel(time=0, drop=True).load()
-        days.append(sic.where(sic <= 1.0))
-    week = xr.concat(days, dim="day").mean("day")
     week.rio.set_spatial_dims(x_dim="x", y_dim="y").rio.write_crs("EPSG:3412").rio.write_nodata(np.nan).rio.to_raster(
         gtiff_path, compress="LZW")
     return gtiff_path
