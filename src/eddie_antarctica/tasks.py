@@ -21,6 +21,7 @@ Allows the frontend to send tasks and retrieve status later.
 """
 import logging
 import pathlib
+from typing import Optional
 
 from celery import chain, signals
 from celery.schedules import crontab
@@ -33,6 +34,7 @@ from eddie_antarctica.config import EnvVariable
 from eddie_antarctica.sea_ice.inputs import land_mask_from_nsidc, main_sea_ice_inputs
 from eddie_antarctica.sea_ice.model import serve_model, sic_gnn_model
 from eddie_antarctica.sea_ice.model.sic_data_from_nc import latest_forecast, point_series
+from eddie_antarctica.sea_ice.model.sic_data_from_raster import _empty_series
 from eddie_antarctica.sea_ice.sea_ice_enum import ChartMethod
 from eddie_antarctica.sea_ice.sea_ice_forecast_layer import timeline_series
 
@@ -123,9 +125,9 @@ def refresh_sea_ice_forecast() -> None:
 
 @app.task(base=OnFailureStateTask)
 def sea_ice_forecast_point_series(longitude: float, latitude: float, method: ChartMethod = ChartMethod.LINEAR,
-                                  timeline: bool = False) -> str:
+                                  timeline: bool = False, run: Optional[str] = None) -> str:
     """
-    Chart the newest forecast at a point, or the timeline of each week's newest forecast.
+    Chart the newest forecast at a point, the timeline of each week's newest, or one past run.
 
     The newest forecast is the latest in ``FORECAST_NETCDF_DIR``, else ``FORECAST_NETCDF_LATEST``.
 
@@ -140,6 +142,8 @@ def sea_ice_forecast_point_series(longitude: float, latitude: float, method: Cha
         is empty where the smoothed map cuts out land.
     timeline : bool
         True for ``sea_ice_forecast_layer.timeline_series``, as the timeline layer draws it.
+    run : Optional[str]
+        A run's week 1 date, ``YYYY-MM-DD``, already validated: chart that run. None charts the newest forecast.
 
     Returns
     -------
@@ -150,7 +154,11 @@ def sea_ice_forecast_point_series(longitude: float, latitude: float, method: Cha
     # Celery's JSON serialiser delivers the member as its plain string value, so restore the member.
     if timeline:
         series = timeline_series(longitude, latitude, EnvVariable.FORECAST_NETCDF_DIR, ChartMethod(method), nsidc_path)
-    else:
+    elif run is None:
         forecast = latest_forecast(EnvVariable.FORECAST_NETCDF_DIR) or EnvVariable.FORECAST_NETCDF_LATEST
         series = point_series(longitude, latitude, forecast, ChartMethod(method), nsidc_path=nsidc_path)
+    else:
+        forecast = min(EnvVariable.FORECAST_NETCDF_DIR.glob(f"sic_forecast_*w_{run}.nc"), default=None)
+        series = _empty_series() if forecast is None else point_series(longitude, latitude, forecast,
+                                                                       ChartMethod(method), nsidc_path=nsidc_path)
     return series.to_csv(index=False)
