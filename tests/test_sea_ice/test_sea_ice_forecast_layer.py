@@ -93,27 +93,6 @@ def test_a_runs_layers_are_named_for_its_week_1_date() -> None:
 # 20:14:05 UTC on 01/12/2026, which is 09:14:05 AM on 02/12/2026 in New Zealand (NZDT).
 RUN_MTIME = 1796156045
 RAN = "This forecast was run on 02/12/2026 at 09:14:05 AM"
-# The chart's lines, the first leading the feature-info preview: Terria otherwise draws only the CSV's first.
-FORECAST_FIRST = "Sea ice concentration (fraction),Observed sea ice concentration (fraction)"
-
-
-def chart(name: str, y_columns: str) -> Dict[str, str]:
-    """
-    Spell out a run member's feature-info chart.
-
-    Parameters
-    ----------
-    name : str
-        The member's name, which titles the chart.
-    y_columns : str
-        The CSV columns drawn, comma-separated.
-
-    Returns
-    -------
-    Dict[str, str]
-        The ``featureInfoTemplate``.
-    """
-    return {"template": f'<chart title="{name}" y-columns="{y_columns}">{{{{terria.timeSeries.data}}}}</chart>'}
 
 
 def run_group(week1: str, dates: List[str]) -> Dict[str, Any]:
@@ -143,12 +122,11 @@ def run_group(week1: str, dates: List[str]) -> Dict[str, Any]:
         "supportsGetTimeseries": True,
         "getFeatureInfoUrl": "http://be:5000/sea-ice-forecast-timeseries",
         "getFeatureInfoParameters": {"interpolations": "bilinear", "run": week1},
-        "featureInfoTemplate": chart(f"Sea Ice Forecast on {date} (run 02/12/26 09:14 AM)", FORECAST_FIRST),
     } for week, date in enumerate(dates, start=1)]}
 
 
 def test_runs_catalog_lists_every_published_run_newest_first_each_by_its_own_dates(tmp_path: Path) -> None:
-    """Each run is headed by its week 1 date and numbers its own weeks; a skipped week leaves a gap; each charts."""
+    """Each run is headed by its week 1 date and numbers its own weeks; a skipped week leaves a gap; weeks chart."""
     for week1 in ("2026-11-03", "2026-11-17", "2026-11-24"):
         (tmp_path / f"sic_forecast_8w_{week1}.nc").touch()
         os.utime(tmp_path / f"sic_forecast_8w_{week1}.nc", (RUN_MTIME, RUN_MTIME))
@@ -224,10 +202,6 @@ def test_a_run_whose_week_1_has_been_observed_shows_the_observed_week_and_the_fo
         "layers": "sic_observed_2026-11-17",
         "styles": "sic_forecast_8w_percent",
         "crs": "EPSG:4326",
-        "supportsGetTimeseries": True,
-        "getFeatureInfoUrl": "http://be:5000/sea-ice-forecast-timeseries",
-        "getFeatureInfoParameters": {"interpolations": "nearest neighbor", "run": "2026-11-17"},
-        "featureInfoTemplate": chart("Observed (17/11/26)", FORECAST_FIRST),
     }, {
         "type": "wms",
         "name": "Forecast minus observed (17/11/26)",
@@ -238,10 +212,6 @@ def test_a_run_whose_week_1_has_been_observed_shows_the_observed_week_and_the_fo
         "layers": "sic_diff_2026-11-17",
         "styles": "sic_forecast_diff",
         "crs": "EPSG:4326",
-        "supportsGetTimeseries": True,
-        "getFeatureInfoUrl": "http://be:5000/sea-ice-forecast-timeseries",
-        "getFeatureInfoParameters": {"interpolations": "nearest neighbor", "run": "2026-11-17"},
-        "featureInfoTemplate": chart("Forecast minus observed (17/11/26)", FORECAST_FIRST),
     }, {
         "type": "wms",
         "name": "Sea Ice Forecast on 17/11/26 (run 02/12/26 09:14 AM)",
@@ -253,7 +223,6 @@ def test_a_run_whose_week_1_has_been_observed_shows_the_observed_week_and_the_fo
         "supportsGetTimeseries": True,
         "getFeatureInfoUrl": "http://be:5000/sea-ice-forecast-timeseries",
         "getFeatureInfoParameters": {"interpolations": "bilinear", "run": "2026-11-17"},
-        "featureInfoTemplate": chart("Sea Ice Forecast on 17/11/26 (run 02/12/26 09:14 AM)", FORECAST_FIRST),
     }]
     assert len(catalog["catalog"][1]["members"]) == 10
 
@@ -272,9 +241,8 @@ def test_the_1_degree_forecast_the_difference_subtracts_follows_it(tmp_path: Pat
         "sic_observed_2026-11-17", "sic_diff_2026-11-17", "sic_cells_2026-11-17", "sic_forecast_week1_2026-11-17"]
     assert members[2]["name"] == "Forecast on 1° cells (17/11/26)"
     assert members[2]["styles"] == "sic_forecast_8w_percent"
-    # It charts the model's own cell, as the difference subtracts it, not the blend the weeks chart.
-    assert members[2]["getFeatureInfoParameters"] == {"interpolations": "nearest neighbor", "run": "2026-11-17"}
-    assert members[2]["featureInfoTemplate"] == chart("Forecast on 1° cells (17/11/26)", FORECAST_FIRST)
+    # Only the forecast weeks chart: Observed, the difference and the 1° cells don't.
+    assert [member.get("supportsGetTimeseries", False) for member in members[:4]] == [False, False, False, True]
 
 
 def test_each_week_on_the_timeline_comes_from_the_newest_run_that_covers_it() -> None:

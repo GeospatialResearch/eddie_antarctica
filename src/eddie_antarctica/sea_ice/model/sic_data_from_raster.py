@@ -36,8 +36,6 @@ from eddie_antarctica.sea_ice.sea_ice_enum import ChartMethod
 
 TIME_COLUMN = "Time (UTC)"
 VALUE_COLUMN = "Sea ice concentration (fraction)"
-#: The third column of a past run's chart: what NSIDC observed in each forecast week, from the clicked 25 km pixel.
-OBSERVED_COLUMN = "Observed sea ice concentration (fraction)"
 #: Below this the map's style draws nothing ("Open water" in ``sic_forecast_8w.sld``), so the chart reads 0 too.
 OPEN_WATER = 0.01
 

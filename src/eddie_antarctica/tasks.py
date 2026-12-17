@@ -31,11 +31,10 @@ import geopandas as gpd
 from eddie.digitaltwin.utils import setup_logging
 from eddie.tasks import OnFailureStateTask, app
 from eddie_antarctica.config import EnvVariable
-from eddie_antarctica.era5 import sic_data_from_nsidc
 from eddie_antarctica.sea_ice.inputs import land_mask_from_nsidc, main_sea_ice_inputs
 from eddie_antarctica.sea_ice.model import serve_model, sic_gnn_model
 from eddie_antarctica.sea_ice.model.sic_data_from_nc import latest_forecast, point_series
-from eddie_antarctica.sea_ice.model.sic_data_from_raster import OBSERVED_COLUMN, TIME_COLUMN, _empty_series
+from eddie_antarctica.sea_ice.model.sic_data_from_raster import _empty_series
 from eddie_antarctica.sea_ice.sea_ice_enum import ChartMethod
 from eddie_antarctica.sea_ice.sea_ice_forecast_layer import timeline_series
 
@@ -128,7 +127,7 @@ def refresh_sea_ice_forecast() -> None:
 def sea_ice_forecast_point_series(longitude: float, latitude: float, method: ChartMethod = ChartMethod.LINEAR,
                                   timeline: bool = False, run: Optional[str] = None) -> str:
     """
-    Chart the newest forecast at a point, the timeline of each week's newest, or one run beside what was observed.
+    Chart the newest forecast at a point, the timeline of each week's newest, or one past run.
 
     The newest forecast is the latest in ``FORECAST_NETCDF_DIR``, else ``FORECAST_NETCDF_LATEST``.
 
@@ -144,13 +143,12 @@ def sea_ice_forecast_point_series(longitude: float, latitude: float, method: Cha
     timeline : bool
         True for ``sea_ice_forecast_layer.timeline_series``, as the timeline layer draws it.
     run : Optional[str]
-        A run's week 1 date, ``YYYY-MM-DD``, already validated: chart that run, with what NSIDC observed each week
-        as a third column, empty for weeks not yet observed. None charts the newest forecast.
+        A run's week 1 date, ``YYYY-MM-DD``, already validated: chart that run. None charts the newest forecast.
 
     Returns
     -------
     str
-        The CSV Terria plots: time, then concentration (then observed, for a run); just the header off the grid.
+        The two-column CSV Terria plots: time, then concentration; just the header off the grid.
     """
     nsidc_path = EnvVariable.SIC_MODEL_DIR / land_mask_from_nsidc.FILE_NAME
     # Celery's JSON serialiser delivers the member as its plain string value, so restore the member.
@@ -163,7 +161,4 @@ def sea_ice_forecast_point_series(longitude: float, latitude: float, method: Cha
         forecast = min(EnvVariable.FORECAST_NETCDF_DIR.glob(f"sic_forecast_*w_{run}.nc"), default=None)
         series = _empty_series() if forecast is None else point_series(longitude, latitude, forecast,
                                                                        ChartMethod(method), nsidc_path=nsidc_path)
-        raw_dir = EnvVariable.SEA_ICE_INPUTS_DIR / "raw" / "nsidc"
-        series[OBSERVED_COLUMN] = [sic_data_from_nsidc.observed_week_at(raw_dir, time[:10], longitude, latitude)
-                                   for time in series[TIME_COLUMN]]
     return series.to_csv(index=False)

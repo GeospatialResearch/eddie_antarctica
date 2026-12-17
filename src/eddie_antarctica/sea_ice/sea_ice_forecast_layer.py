@@ -19,7 +19,6 @@ import xarray as xr
 from eddie_antarctica.sea_ice.inputs.land_mask_from_nsidc import is_not_sea
 from eddie_antarctica.sea_ice.model import sic_data_from_nc, sic_to_nc
 from eddie_antarctica.sea_ice.model.sic_data_from_nc import TIME_COLUMN, VALUE_COLUMN, point_series
-from eddie_antarctica.sea_ice.model.sic_data_from_raster import OBSERVED_COLUMN
 from eddie_antarctica.sea_ice.sea_ice_enum import ChartMethod
 
 log = logging.getLogger(__name__)
@@ -267,8 +266,8 @@ def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[st
         heads the group, for comparison, followed by the forecast minus it, both saying what they are and when the
         observed week was downloaded. The group and its forecast
         layers say when the run's file was written, in New Zealand time. Each layer has its own WMS address, so
-        Terria reads one layer's capabilities, not the whole, ever-growing workspace's. A click on any layer charts
-        the run, with what was observed: the smoothed weeks chart the blend, the rest the model's own cell.
+        Terria reads one layer's capabilities, not the whole, ever-growing workspace's. A click on a forecast week
+        charts that run's eight weeks at the point, as the smoothed map blends them.
     """
     runs = []
     forecasts = directory.glob(sic_data_from_nc.FORECAST_GLOB)
@@ -279,10 +278,9 @@ def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[st
         dates = pd.date_range(week1, periods=n_weeks, freq=sic_to_nc.FORECAST_STEP)
         ran = f"This forecast was run on {nz_time(forecast)}"
         ran_at = datetime.datetime.fromtimestamp(forecast.stat().st_mtime, zoneinfo.ZoneInfo("Pacific/Auckland"))
-        # Each layer: name, GeoServer layer, style, description and how its click charts the forecast (smoothed
-        # weeks the blend; the rest the model's own cell, which the diff subtracts).
+        # Each layer: name, GeoServer layer, style, description and whether a click charts the run (forecast weeks).
         layers = [(f"Sea Ice Forecast on {date:%d/%m/%y} (run {ran_at:%d/%m/%y %I:%M %p})", run_layer_name(week, week1),
-                   PERCENT_STYLE, ran, "bilinear") for week, date in enumerate(dates, 1)]
+                   PERCENT_STYLE, ran, True) for week, date in enumerate(dates, 1)]
         if diff_layer_name(week1) in published:
             last_day = next(iter(sorted(inputs_dir.glob(f"raw/nsidc/sic_pss25_{week1.replace('-', '')}_*.nc"))), None)
             downloaded = f" Observed data downloaded on {nz_time(last_day)}." if last_day else ""
@@ -294,14 +292,13 @@ def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[st
                     "forecast had too much ice, red where it had too little, clear within 5 points. "
                     f"{ran}.{downloaded}")
             layers[:0] = [(f"Observed ({dates[0]:%d/%m/%y})", observed_layer_name(week1), PERCENT_STYLE, observed,
-                           "nearest neighbor"),
+                           False),
                           (f"Forecast minus observed ({dates[0]:%d/%m/%y})", diff_layer_name(week1), DIFF_STYLE,
-                           diff, "nearest neighbor")]
+                           diff, False)]
             if cells_layer_name(week1) in published:
                 layers.insert(2, (f"Forecast on 1° cells ({dates[0]:%d/%m/%y})", cells_layer_name(week1),
                                   PERCENT_STYLE, "This run's week 1 exactly as the model output it, on its 1° cells "
-                                  f"with only land cut out: the forecast the difference subtracts from. {ran}.",
-                                  "nearest neighbor"))
+                                  f"with only land cut out: the forecast the difference subtracts from. {ran}.", False))
         runs.append({"type": "group", "name": f"Forecast from {dates[0]:%d/%m/%y}", "description": ran, "members": [{
             "type": "wms",
             "name": name,
@@ -310,14 +307,9 @@ def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[st
             "layers": layer,
             "styles": style,
             "crs": "EPSG:4326",
-            "supportsGetTimeseries": True,
-            "getFeatureInfoUrl": f"{backend_url}{TIMESERIES_ROUTE}",
-            "getFeatureInfoParameters": {"interpolations": interpolation, "run": week1},
-            # Terria draws only a CSV's first value column unless the chart names them all. The forecast leads: the
-            # preview draws only the first, and Observed can be a single week, too few points for a line.
-            "featureInfoTemplate": {"template": f'<chart title="{name}" y-columns="{VALUE_COLUMN},{OBSERVED_COLUMN}">'
-                                                "{{terria.timeSeries.data}}</chart>"},
-        } for name, layer, style, description, interpolation in layers]})
+            **({"supportsGetTimeseries": True, "getFeatureInfoUrl": f"{backend_url}{TIMESERIES_ROUTE}",
+                "getFeatureInfoParameters": {"interpolations": "bilinear", "run": week1}} if charts else {}),
+        } for name, layer, style, description, charts in layers]})
     return {"catalog": runs}
 
 

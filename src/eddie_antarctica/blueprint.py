@@ -49,8 +49,7 @@ def sea_ice_forecast_timeseries() -> Response:
     Return the sea ice forecast for the clicked point, as CSV, for layers the sea_ice_forecast process adds.
 
     Terria calls this instead of GeoServer for layers marked ``supportsGetTimeseries``, sending a WMS
-    GetFeatureInfo-shaped query. A past run's layers also send ``run``, its week 1 date, to chart that run beside
-    what was observed.
+    GetFeatureInfo-shaped query. A past run's forecast weeks also send ``run``, its week 1 date, to chart that run.
     Supported methods: GET
 
     Returns
