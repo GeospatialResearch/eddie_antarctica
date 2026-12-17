@@ -248,6 +248,46 @@ def nz_time(path: pathlib.Path) -> datetime.datetime:
     return datetime.datetime.fromtimestamp(path.stat().st_mtime, zoneinfo.ZoneInfo("Pacific/Auckland"))
 
 
+def observed_layers(week1: str, run_note: str, published: List[str],
+                    inputs_dir: pathlib.Path) -> List[Tuple[str, str, str, str]]:
+    """
+    List the layers that compare a run's week 1 with what was observed, once that week has been observed.
+
+    Parameters
+    ----------
+    week1 : str
+        The run's week 1 date, ``YYYY-MM-DD``.
+    run_note : str
+        When the run was made, as ``runs_catalog`` words it.
+    published : List[str]
+        The layer names GeoServer holds.
+    inputs_dir : pathlib.Path
+        Where the inputs task keeps the raw NSIDC files, to say when the observed week was downloaded.
+
+    Returns
+    -------
+    List[Tuple[str, str, str, str]]
+        ``(name, GeoServer layer, style, description)`` for Observed, Forecast minus observed and, if published, the
+        1° cells; empty before week 1 is observed.
+    """
+    if diff_layer_name(week1) not in published:
+        return []
+    week1_date = datetime.date.fromisoformat(week1)
+    week1_short = f"{week1_date:%d/%m/%y}"
+    # Week 1's first raw NSIDC file; when it was written is when the observed week was downloaded.
+    nsidc_file = min(inputs_dir.glob(f"raw/nsidc/sic_pss25_{week1_date:%Y%m%d}_*.nc"), default=None)
+    downloaded = f" Observed data downloaded on {nz_time(nsidc_file):%d/%m/%Y at %I:%M:%S %p}." if nsidc_file else ""
+    fill = {"week1_long": f"{week1_date:%d/%m/%Y}", "run_note": run_note, "downloaded": downloaded}
+    layers = [(f"Observed ({week1_short})", observed_layer_name(week1), PERCENT_STYLE,
+               OBSERVED_DESCRIPTION.format(**fill)),
+              (f"Forecast minus observed ({week1_short})", diff_layer_name(week1), DIFF_STYLE,
+               DIFF_DESCRIPTION.format(**fill))]
+    if cells_layer_name(week1) in published:
+        layers.append((f"Forecast on 1° cells ({week1_short})", cells_layer_name(week1), PERCENT_STYLE,
+                       CELLS_DESCRIPTION.format(**fill)))
+    return layers
+
+
 def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[str],
                  inputs_dir: pathlib.Path, backend_url: str) -> Dict[str, Any]:
     """
@@ -281,29 +321,14 @@ def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[st
         run_time = nz_time(forecast)
         # No closing full stop: the descriptions add their own.
         run_note = f"This forecast was run on {run_time:%d/%m/%Y at %I:%M:%S %p}"
-        week1_short, week1_long = f"{dates[0]:%d/%m/%y}", f"{dates[0]:%d/%m/%Y}"
-        # (name, GeoServer layer, style, description), in the order Terria lists them.
-        layers = []
-        if diff_layer_name(week1) in published:
-            # Week 1's first raw NSIDC file; when it was written is when the observed week was downloaded.
-            nsidc_file = min(inputs_dir.glob(f"raw/nsidc/sic_pss25_{week1.replace('-', '')}_*.nc"), default=None)
-            downloaded = (f" Observed data downloaded on {nz_time(nsidc_file):%d/%m/%Y at %I:%M:%S %p}."
-                          if nsidc_file else "")
-            fill = {"week1_long": week1_long, "run_note": run_note, "downloaded": downloaded}
-            layers += [(f"Observed ({week1_short})", observed_layer_name(week1), PERCENT_STYLE,
-                        OBSERVED_DESCRIPTION.format(**fill)),
-                       (f"Forecast minus observed ({week1_short})", diff_layer_name(week1), DIFF_STYLE,
-                        DIFF_DESCRIPTION.format(**fill))]
-            if cells_layer_name(week1) in published:
-                layers.append((f"Forecast on 1° cells ({week1_short})", cells_layer_name(week1), PERCENT_STYLE,
-                               CELLS_DESCRIPTION.format(**fill)))
         weeks = [run_layer_name(week, week1) for week in range(1, n_weeks + 1)]
-        layers += [(f"Sea Ice Forecast on {date:%d/%m/%y} (run {run_time:%d/%m/%y %I:%M %p})", layer, PERCENT_STYLE,
-                    run_note)
-                   for layer, date in zip(weeks, dates)]
+        # (name, GeoServer layer, style, description), in the order Terria lists them.
+        layers = observed_layers(week1, run_note, published, inputs_dir) + [
+            (f"Sea Ice Forecast on {date:%d/%m/%y} (run {run_time:%d/%m/%y %I:%M %p})", layer, PERCENT_STYLE, run_note)
+            for layer, date in zip(weeks, dates)]
         chart = {"supportsGetTimeseries": True, "getFeatureInfoUrl": f"{backend_url}{TIMESERIES_ROUTE}",
                  "getFeatureInfoParameters": {"interpolations": "bilinear", "run": week1}}
-        runs.append({"type": "group", "name": f"Forecast from {week1_short}", "description": run_note, "members": [{
+        members = [{
             "type": "wms",
             "name": name,
             "description": description,
@@ -312,7 +337,9 @@ def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[st
             "styles": style,
             "crs": "EPSG:4326",
             **(chart if layer in weeks else {}),
-        } for name, layer, style, description in layers]})
+        } for name, layer, style, description in layers]
+        runs.append({"type": "group", "name": f"Forecast from {dates[0]:%d/%m/%y}", "description": run_note,
+                     "members": members})
     return {"catalog": runs}
 
 
