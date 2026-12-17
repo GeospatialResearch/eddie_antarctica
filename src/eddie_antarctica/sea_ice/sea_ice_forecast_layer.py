@@ -47,6 +47,9 @@ CELLS_DESCRIPTION = ("This run's week 1 exactly as the model output it, on its 1
 RUNS_WORKSPACE = "sea_ice_runs"
 RUNS_MOSAIC = "sic_forecast_timeline"
 
+# A new run is due every Monday, so a newest run older than this means the weekly forecast has stopped.
+STALE_AFTER = datetime.timedelta(days=8)
+
 # Chart route in ``eddie_antarctica/blueprint.py``; Terria appends the GetFeatureInfo query to it.
 TIMESERIES_ROUTE = "/sea-ice-forecast-timeseries"
 
@@ -309,7 +312,8 @@ def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[st
     Returns
     -------
     Dict[str, Any]
-        ``{"catalog": [...]}``, one Terria group per run.
+        ``{"catalog": [...]}``, one Terria group per run. When the newest run's week 1 falls more than
+        ``STALE_AFTER`` ago, its group says the weekly forecast has stopped.
     """
     runs = []
     forecasts = directory.glob(sic_data_from_nc.FORECAST_GLOB)
@@ -338,8 +342,14 @@ def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[st
             "crs": "EPSG:4326",
             **(chart if layer in weeks else {}),
         } for name, layer, style, description in layers]
-        runs.append({"type": "group", "name": f"Forecast from {dates[0]:%d/%m/%y}", "description": run_note,
-                     "members": members})
+        group, about = f"Forecast from {dates[0]:%d/%m/%y}", run_note
+        # Week 1, not the file time: a run rewritten from stalled inputs keeps its old week 1 but a new file time.
+        if not runs and pd.Timestamp.now().normalize() - dates[0] > STALE_AFTER:
+            group += " (out of date)"
+            about = (f"<strong>This is the newest forecast, and it is out of date.</strong> Its week 1 ends "
+                     f"{dates[0]:%d/%m/%Y}. A new run with new data is due every Monday, so the weekly forecast has "
+                     f"stopped. {run_note}")
+        runs.append({"type": "group", "name": group, "description": about, "members": members})
     return {"catalog": runs}
 
 
