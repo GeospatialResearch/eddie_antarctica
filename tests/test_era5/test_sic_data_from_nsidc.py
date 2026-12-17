@@ -71,8 +71,17 @@ def test_uniform_ice_regrids_to_the_same_value_on_the_model_grid(tmp_path: Path)
 
 def test_land_and_missing_cells_count_as_no_ice(tmp_path: Path) -> None:
     """NaN (land / missing) feeds 0 into the regrid instead of being back-filled from nearby ice."""
+    sic = np.full((XY.size, XY.size), 0.6)
+    sic[:, XY < -1_000_000] = np.nan  # 16 of 41 columns: missing, but not mostly
+    path = cdr_file(tmp_path, "2025-06-01", sic)
+    assert sic_data_from_nsidc.build_sic_series([path]).values.min() == 0.0
+
+
+def test_a_mostly_missing_day_fails_instead_of_reading_as_open_water(tmp_path: Path) -> None:
+    """A broken or empty file is all NaN; filling it with 0 would feed the model a day with no ice anywhere."""
     path = cdr_file(tmp_path, "2025-06-01", np.full((XY.size, XY.size), np.nan))
-    np.testing.assert_array_equal(sic_data_from_nsidc.build_sic_series([path]).values, 0.0)
+    with pytest.raises(ValueError, match="missing"):
+        sic_data_from_nsidc.build_sic_series([path])
 
 
 
