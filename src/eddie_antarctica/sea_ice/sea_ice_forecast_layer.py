@@ -38,7 +38,7 @@ RUNS_WORKSPACE = "sea_ice_runs"
 RUNS_MOSAIC = "sic_forecast_timeline"
 
 # A new run is due every Monday, so a newest run older than this means the weekly forecast has stopped.
-STALE_AFTER = datetime.timedelta(days=1)
+STALE_AFTER = datetime.timedelta(days=8)
 
 # Chart route in ``eddie_antarctica/blueprint.py``; Terria appends the GetFeatureInfo query to it.
 TIMESERIES_ROUTE = "/sea-ice-forecast-timeseries"
