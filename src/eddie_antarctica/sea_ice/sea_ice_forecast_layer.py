@@ -37,6 +37,9 @@ DIFF_STYLE = "sic_forecast_diff"
 RUNS_WORKSPACE = "sea_ice_runs"
 RUNS_MOSAIC = "sic_forecast_timeline"
 
+# A new run is due every Monday, so a newest run older than this means the weekly forecast has stopped.
+STALE_AFTER = datetime.timedelta(days=1)
+
 # Chart route in ``eddie_antarctica/blueprint.py``; Terria appends the GetFeatureInfo query to it.
 TIMESERIES_ROUTE = "/sea-ice-forecast-timeseries"
 
@@ -265,8 +268,9 @@ def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[st
         week layers, each named with the date it is valid on. Once its week 1 has been observed, that observed week
         heads the group, for comparison, followed by the forecast minus it, both saying what they are and when the
         observed week was downloaded. The group and its forecast
-        layers say when the run's file was written, in New Zealand time. Each layer has its own WMS address, so
-        Terria reads one layer's capabilities, not the whole, ever-growing workspace's. A click on a forecast week
+        layers say when the run's file was written, in New Zealand time. When the newest run's week 1 falls more
+        than ``STALE_AFTER`` ago, its group says the weekly forecast has stopped. Each layer has its own WMS address,
+        so Terria reads one layer's capabilities, not the whole, ever-growing workspace's. A click on a forecast week
         charts that run's eight weeks at the point, as the smoothed map blends them.
     """
     runs = []
@@ -299,7 +303,14 @@ def runs_catalog(directory: pathlib.Path, geoserver_url: str, published: List[st
                 layers.insert(2, (f"Forecast on 1° cells ({dates[0]:%d/%m/%y})", cells_layer_name(week1),
                                   PERCENT_STYLE, "This run's week 1 exactly as the model output it, on its 1° cells "
                                   f"with only land cut out: the forecast the difference subtracts from. {ran}.", False))
-        runs.append({"type": "group", "name": f"Forecast from {dates[0]:%d/%m/%y}", "description": ran, "members": [{
+        group, about = f"Forecast from {dates[0]:%d/%m/%y}", ran
+        # Week 1, not the file time: a run rewritten from stalled inputs keeps its old week 1 but a new file time.
+        if not runs and pd.Timestamp.now().normalize() - dates[0] > STALE_AFTER:
+            group += " (out of date)"
+            about = (f"<strong>This is the newest forecast, and it is out of date.</strong> Its week 1 ends "
+                     f"{dates[0]:%d/%m/%Y}. A new run with new data is due every Monday, so the weekly forecast has "
+                     f"stopped. {ran}")
+        runs.append({"type": "group", "name": group, "description": about, "members": [{
             "type": "wms",
             "name": name,
             "description": description,

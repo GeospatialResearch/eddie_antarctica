@@ -92,6 +92,14 @@ def test_a_runs_layers_are_named_for_its_week_1_date() -> None:
 
 # 20:14:05 UTC on 01/12/2026, which is 09:14:05 AM on 02/12/2026 in New Zealand (NZDT).
 RUN_MTIME = 1796156045
+
+
+@pytest.fixture(autouse=True)
+def runs_never_go_stale(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the fixed run times above from reading as a stopped forecast; the staleness test sets its own limit."""
+    monkeypatch.setattr(sea_ice_forecast_layer, "STALE_AFTER", datetime.timedelta.max)
+
+
 RAN = "This forecast was run on 02/12/2026 at 09:14:05 AM"
 
 
@@ -155,6 +163,35 @@ def test_a_run_says_when_it_was_run_in_new_zealand_time(tmp_path: Path) -> None:
 
     ran = "This forecast was run on 01/07/2026 at 08:14:05 PM"
     assert {run["description"]} | {member["description"] for member in run["members"]} == {ran}
+
+
+def test_the_newest_run_says_the_weekly_forecast_has_stopped_once_it_is_too_old(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only the newest run is flagged, once its week 1 is older than STALE_AFTER, however recently it was rewritten."""
+    monkeypatch.setattr(sea_ice_forecast_layer, "STALE_AFTER", datetime.timedelta(days=8))
+    now = datetime.datetime.now()
+
+    def runs(week1_age_days: int, file_age_days: int) -> List[Dict[str, Any]]:
+        """Catalog a newest run with this week 1 and file age, after a run a week older."""
+        directory = tmp_path / f"{week1_age_days}-{file_age_days}"
+        directory.mkdir()
+        published = []
+        for week1_age, file_age in ((week1_age_days + 7, file_age_days + 7), (week1_age_days, file_age_days)):
+            week1 = f"{now - datetime.timedelta(days=week1_age):%Y-%m-%d}"
+            mtime = (now - datetime.timedelta(days=file_age)).timestamp()
+            (directory / f"sic_forecast_8w_{week1}.nc").touch()
+            os.utime(directory / f"sic_forecast_8w_{week1}.nc", (mtime, mtime))
+            published.append(f"sic_forecast_week8_{week1}")
+        catalog = sea_ice_forecast_layer.runs_catalog(directory, "http://gs:8088", published, directory,
+                                                      "http://be:5000")
+        return catalog["catalog"]
+
+    # Fresh; not run for 9 days; stalled inputs, the Monday run rewrote an old week 1 this morning.
+    fresh, not_run, stalled = (runs(*ages) for ages in ((7, 0), (9, 9), (21, 0)))
+
+    assert [[run["name"].endswith(" (out of date)") for run in catalog] for catalog in (fresh, not_run, stalled)] == [
+        [False, False], [True, False], [True, False]]
+    assert stalled[0]["description"].startswith("<strong>This is the newest forecast, and it is out of date.")
 
 
 def test_runs_catalog_leaves_out_runs_not_yet_published(tmp_path: Path) -> None:
