@@ -30,6 +30,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import rasterio as rio
+import shapely
 import xarray as xr
 
 from eddie_antarctica.sea_ice.inputs import land_mask_from_nsidc
@@ -190,6 +191,33 @@ def test_geotiff_from_a_native_order_file_is_north_up_on_minus_180_to_180(tmp_pa
         assert raster.bounds.left == -181.5                                 # the -180 column, centred on its label
         pixels = [value[0] for value in raster.sample([(10.0, -41.0), (-10.0, -43.0)])]
     assert pixels == [week8[node(10, -41.0)], week8[node(350, -43.0)]]
+
+
+def test_cells_as_polygons_are_the_raw_geotiff_pixels_with_open_water_and_flags_left_out(tmp_path: Path) -> None:
+    """One box per drawn cell of the week, each exactly the raw layer's pixel for that cell, on -180..180."""
+    forecast = encoded_forecast()
+    forecast[node(10, -41.0)] = 254                                   # a flag, NaN in the file
+    nc_path = sic_to_nc.forecast_to_nc(forecast, model_inputs(), tmp_path)
+
+    cells = sic_to_nc.cells_polygons(nc_path, 0)
+
+    week1 = forecast[:, 0].astype("float32")                          # under 0.01 along the first 100 of -43
+    week1[node(10, -41.0)] = np.nan
+    assert cells.crs.to_epsg() == 4326
+    assert len(cells) == np.count_nonzero(week1 >= 0.01) == week1.size - 101
+    assert not cells.contains(shapely.Point(10.0, -41.0)).any()
+    assert not cells.contains(shapely.Point(10.0, -43.0)).any()
+    assert cells["sic"].min() >= 0.01
+    assert cells.total_bounds.tolist() == [-180.5, -43.5, 179.5, -40.5]
+    with rio.open(sic_to_nc.nc_to_gtiff(nc_path, tmp_path / "raw.tif", 0)) as raster:
+        for longitude, model_longitude, latitude in ((30.0, 30, -42.0), (-180.0, 180, -43.0), (179.0, 179, -41.0)):
+            row, col = raster.index(longitude, latitude)
+            left, top = raster.xy(row, col, offset="ul")
+            right, bottom = raster.xy(row, col, offset="lr")
+            cell = cells[cells.contains(shapely.Point(longitude, latitude))]
+            assert len(cell) == 1
+            assert cell.total_bounds.tolist() == [left, bottom, right, top]
+            assert cell["sic"].iloc[0] == week1[node(model_longitude, latitude)]
 
 
 #: NSIDC-0780 class names, with values of the test's own choosing.

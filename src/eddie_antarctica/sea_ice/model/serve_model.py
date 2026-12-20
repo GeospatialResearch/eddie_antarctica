@@ -36,13 +36,14 @@ import requests
 import xarray as xr
 
 from eddie import geoserver
+from eddie.digitaltwin import setup_environment
 from eddie_antarctica.config import EnvVariable
 from eddie_antarctica.era5 import sic_data_from_era5, sic_data_from_nsidc
 from eddie_antarctica.sea_ice.era5_inputs_layer import INPUTS_WORKSPACE, LOOKBACK_WEEKS, input_layer_name
 from eddie_antarctica.sea_ice.model import sic_data_from_nc, sic_gnn_model, sic_to_nc
 from eddie_antarctica.sea_ice.sea_ice_forecast_layer import (
-    RUNS_MOSAIC, RUNS_WORKSPACE, cells_layer_name, diff_layer_name, forecast_run, layer_name, observed_layer_name,
-    run_layer_name, timeline)
+    POLYGONS_LAYER, RUNS_MOSAIC, RUNS_WORKSPACE, cells_layer_name, diff_layer_name, forecast_run, layer_name,
+    observed_layer_name, run_layer_name, timeline)
 
 log = logging.getLogger(__name__)
 
@@ -268,3 +269,20 @@ def add_inputs_to_geoserver(inputs_dir: pathlib.Path) -> None:
                 gtiff = sic_to_nc.nc_to_gtiff(inputs_dir / f"{variable}.nc", pathlib.Path(tmp_dir) / f"{layer}.tif",
                                               week=days, variable=variable)
                 geoserver.add_gtiff_to_geoserver(gtiff, INPUTS_WORKSPACE, layer)
+
+
+def add_cells_polygons_to_geoserver(nc_path: pathlib.Path) -> None:
+    """
+    Write week 1's model cells as polygons to the PostGIS table ``POLYGONS_LAYER`` and serve it from Static Files.
+
+    The name never changes, so each run replaces the last run's table, and the layer follows it.
+
+    Parameters
+    ----------
+    nc_path : pathlib.Path
+        A forecast written by ``sic_gnn_model.main``.
+    """
+    cells = sic_to_nc.cells_polygons(nc_path, 0)
+    cells.to_postgis(POLYGONS_LAYER, setup_environment.get_database(), if_exists="replace", index=False)
+    workspace = geoserver.Workspaces.STATIC_FILES_WORKSPACE
+    geoserver.create_datastore_layer(workspace, geoserver.create_main_db_store(workspace), POLYGONS_LAYER)

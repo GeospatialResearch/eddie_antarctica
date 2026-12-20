@@ -49,8 +49,9 @@ def test_client_config_points_terrain_at_self_hosted_backend() -> None:
 
 
 def test_sea_ice_forecast_process_is_listed() -> None:
-    """Terria lists the antarctica.sea_ice_forecast WPS process (the core namespaces it), then the timeline of each
-    week's newest forecast as one layer, which Terria gives a time slider, then every run by date."""
+    """Terria lists the antarctica.sea_ice_forecast WPS process (the core namespaces it), then week 1's cells as
+    polygons, then the timeline of each week's newest forecast as one layer, which Terria gives a time slider, then
+    every run by date."""
     catalog = json.loads(CATALOG_PATH.read_text())
     group = [group for group in catalog["catalog"] if group["name"] == "Sea ice forecast"]
 
@@ -61,9 +62,25 @@ def test_sea_ice_forecast_process_is_listed() -> None:
         "url": "$BACKEND_URL/wps",
         "identifier": "antarctica.sea_ice_forecast",
     }, {
+        "type": "wfs",
+        "name": "Week 1 cells as polygons (trial)",
+        "description": group[0]["members"][1]["description"],
+        "url": "$GEOSERVER_URL/geoserver/static_files/ows",
+        "typeNames": f"static_files:{sea_ice_forecast_layer.POLYGONS_LAYER}",
+        # Every cell of the 50 x 360 grid; Terria asks for 1000 by default.
+        "maxFeatures": 20000,
+        # Coloured as sic_forecast_8w.sld bands the raster.
+        "styles": [{
+            "id": "sic",
+            "color": {"colorColumn": "sic", "mapType": "bin", "binMaximums": [0.15, 0.2, 0.4, 0.6, 0.8, 1],
+                      "binColors": ["#08306b", "#2171b5", "#4292c6", "#6baed6", "#9ecae1", "#ffffff"]},
+            "outline": {"null": {"color": "rgba(0,0,0,0)"}},
+        }],
+        "activeStyle": "sic",
+    }, {
         "type": "wms",
         "name": "Sea ice forecast timeline",
-        "description": group[0]["members"][1]["description"],
+        "description": group[0]["members"][2]["description"],
         "url": f"$GEOSERVER_URL/geoserver/{sea_ice_forecast_layer.RUNS_WORKSPACE}/{sea_ice_forecast_layer.RUNS_MOSAIC}/wms",
         "layers": sea_ice_forecast_layer.RUNS_MOSAIC,
         "styles": sea_ice_forecast_layer.PERCENT_STYLE,

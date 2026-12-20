@@ -59,6 +59,7 @@ def fixture_tasks(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[t
                                                                           OnFailureStateTask=celery.Task))
     monkeypatch.setitem(sys.modules, "eddie.digitaltwin.utils", types.SimpleNamespace(setup_logging=lambda: None))
     monkeypatch.setitem(sys.modules, "eddie.geoserver", types.SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "eddie.digitaltwin.setup_environment", types.SimpleNamespace())
     # EnvVariable reads every env var as it is imported.
     monkeypatch.setitem(sys.modules, "eddie_antarctica.config", types.SimpleNamespace(EnvVariable=types.SimpleNamespace(
         FORECAST_NETCDF_DIR=tmp_path, SEA_ICE_INPUTS_DIR=tmp_path, SIC_MODEL_DIR=tmp_path,

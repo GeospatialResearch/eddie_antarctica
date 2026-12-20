@@ -28,14 +28,17 @@ the preprocessed NSIDC/ERA5 inputs alike. ``rioxarray`` comes in with ``geocube`
 import pathlib
 from typing import Union
 
+import geopandas as gpd
 import numpy as np
 import pandas as pd
 from rasterio.enums import Resampling
 import rioxarray
+import shapely
 import xarray as xr
 
 from eddie_antarctica.sea_ice.inputs import land_mask_from_nsidc
 from eddie_antarctica.sea_ice.model.sic_data_from_nc import VARIABLE
+from eddie_antarctica.sea_ice.model.sic_data_from_raster import OPEN_WATER
 
 #: Values above this are NSIDC land/coast/pole-hole flags (251-254), not concentrations.
 FLAG_THRESHOLD = 1.0
@@ -170,6 +173,34 @@ def nc_to_gtiff(nc_path: pathlib.Path, gtiff_path: pathlib.Path, week: Union[int
         sic.rio.set_spatial_dims(x_dim="lon", y_dim="lat").rio.write_crs("EPSG:4326").rio.to_raster(
             gtiff_path, compress="LZW")
     return gtiff_path
+
+
+def cells_polygons(nc_path: pathlib.Path, week: int) -> gpd.GeoDataFrame:
+    """
+    Make one square polygon per model cell of one forecast week, the same squares the raw layer draws as pixels.
+
+    Parameters
+    ----------
+    nc_path : pathlib.Path
+        A forecast ``sic(time, lat, lon)`` in EPSG:4326, as ``nc_to_gtiff`` takes it.
+    week : int
+        Index into ``time`` of the week.
+
+    Returns
+    -------
+    geopandas.GeoDataFrame
+        ``sic`` (0..1) and the cell, in EPSG:4326 on -180..180. Each cell is centred on its coordinates, as
+        ``nc_to_gtiff`` writes it. Missing cells and cells under ``OPEN_WATER``, which the style draws clear, are
+        left out.
+    """
+    with xr.open_dataset(nc_path) as dataset:
+        sic = dataset[VARIABLE].isel(time=week).transpose("lat", "lon").load()
+    half_lat, half_lon = abs(float(sic.lat[1] - sic.lat[0])) / 2, abs(float(sic.lon[1] - sic.lon[0])) / 2
+    lat, lon = np.meshgrid(sic.lat.values, ((sic.lon.values + 180) % 360) - 180, indexing="ij")
+    keep = sic.values >= OPEN_WATER  # False for NaN
+    lat, lon = lat[keep], lon[keep]
+    cells = shapely.box(lon - half_lon, lat - half_lat, lon + half_lon, lat + half_lat)
+    return gpd.GeoDataFrame({VARIABLE: sic.values[keep]}, geometry=cells, crs="EPSG:4326")
 
 
 def remove_land(grid: xr.DataArray, nsidc_path: pathlib.Path, resampling: Resampling) -> xr.DataArray:

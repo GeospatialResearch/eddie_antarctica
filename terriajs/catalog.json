@@ -130,6 +130,27 @@
           "identifier": "antarctica.sea_ice_forecast"
         },
         {
+          "type": "wfs",
+          "name": "Week 1 cells as polygons (trial)",
+          "description": "Week 1 of the newest forecast drawn as one polygon per 1° model cell, coloured like the forecast layers, to compare with the Raw 1° cells display. Cells below 1% are left out.",
+          "url": "$GEOSERVER_URL/geoserver/static_files/ows",
+          "typeNames": "static_files:sic_forecast_week1_polygons",
+          "maxFeatures": 20000,
+          "styles": [
+            {
+              "id": "sic",
+              "color": {
+                "colorColumn": "sic",
+                "mapType": "bin",
+                "binMaximums": [0.15, 0.2, 0.4, 0.6, 0.8, 1],
+                "binColors": ["#08306b", "#2171b5", "#4292c6", "#6baed6", "#9ecae1", "#ffffff"]
+              },
+              "outline": {"null": {"color": "rgba(0,0,0,0)"}}
+            }
+          ],
+          "activeStyle": "sic"
+        },
+        {
           "type": "wms",
           "name": "Sea ice forecast timeline",
           "description": "Every forecast week in one layer, the Smoothed display in whole percents: each week as the newest run that covers it forecast it. A run covers the weeks from its week 1 up to the next run's week 1, and the newest run all eight of its weeks, so the time slider runs from the first run to eight weeks ahead, with no gaps between weekly runs. Click the map to chart that timeline there. Each run's own weeks are in 'Sea ice forecast runs, by date'. Please click the parent 'Sea ice forecast' folder for a detailed description.",

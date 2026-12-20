@@ -47,6 +47,10 @@ CELLS_DESCRIPTION = ("This run's week 1 exactly as the model output it, on its 1
 RUNS_WORKSPACE = "sea_ice_runs"
 RUNS_MOSAIC = "sic_forecast_timeline"
 
+# Week 1 of the newest forecast as one polygon per model cell, a PostGIS table and its layer in Static Files
+# (``serve_model.add_cells_polygons_to_geoserver``), to compare with the raw raster.
+POLYGONS_LAYER = "sic_forecast_week1_polygons"
+
 # A new run is due every Monday, so a newest run older than this means the weekly forecast has stopped.
 STALE_AFTER = datetime.timedelta(days=8)
 

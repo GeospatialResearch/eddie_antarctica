@@ -23,6 +23,7 @@ import types
 from typing import Any, Dict, Iterator, List
 import zipfile
 
+import geopandas as gpd
 import numpy as np
 import pandas as pd
 import pyproj
@@ -44,7 +45,7 @@ SERVE_MODEL = "eddie_antarctica.sea_ice.model.serve_model"
 @pytest.fixture(name="published")
 def fixture_published(monkeypatch: pytest.MonkeyPatch) -> Iterator[Dict[str, List[float]]]:
     """
-    Stand in for ``eddie.geoserver``, which needs a live GeoServer and its env vars.
+    Stand in for ``eddie.geoserver`` and the database, which need a live GeoServer, PostGIS and their env vars.
 
     Parameters
     ----------
@@ -55,7 +56,8 @@ def fixture_published(monkeypatch: pytest.MonkeyPatch) -> Iterator[Dict[str, Lis
     ------
     Dict[str, List[float]]
         ``{layer name: values at (10, -41) and (30.3, -42)}``, in publishing order, read while the GeoTIFF still exists.
-        Its names are also what the stand-in lists as already in GeoServer. The stand-in also keeps each layer's
+        Its names are also what the stand-in lists as already in GeoServer. A database layer is
+        ``{layer name: [workspace, store]}``. The stand-in also keeps each layer's
         workspace (``workspaces``), the workspaces it was asked to create (``created``) and the stores it deleted
         (``deleted``).
     """
@@ -82,8 +84,14 @@ def fixture_published(monkeypatch: pytest.MonkeyPatch) -> Iterator[Dict[str, Lis
         get_geoserver_url=lambda: "http://geoserver:8080/geoserver/rest",
         raster_layers=types.SimpleNamespace(get_workspace_raster_layers=lambda _workspace: list(published),
                                             delete_store=lambda store, workspace: deleted.append((workspace, store))),
-        Workspaces=types.SimpleNamespace(STATIC_FILES_WORKSPACE="static_files"))
+        Workspaces=types.SimpleNamespace(STATIC_FILES_WORKSPACE="static_files"),
+        create_main_db_store=lambda workspace: f"{workspace}_db",
+        create_datastore_layer=lambda workspace, store, layer: published.update({layer: [workspace, store]}))
     monkeypatch.setitem(sys.modules, "eddie.geoserver", stub)
+    # The database engine reads the core's env vars as it is imported.
+    database = types.SimpleNamespace(get_database=lambda: "engine")
+    monkeypatch.setitem(sys.modules, "eddie.digitaltwin.setup_environment", database)
+    monkeypatch.setattr(importlib.import_module("eddie.digitaltwin"), "setup_environment", database, raising=False)
     # EnvVariable reads every env var as it is imported.
     monkeypatch.setitem(sys.modules, "eddie_antarctica.config", types.SimpleNamespace(
         EnvVariable=types.SimpleNamespace(GEOSERVER_ADMIN_NAME="admin", GEOSERVER_ADMIN_PASSWORD="geoserver")))
@@ -367,3 +375,18 @@ def test_the_inputs_run_publishes_each_week_the_model_reads_of_each_era5_field_i
     stub = sys.modules["eddie.geoserver"]
     assert stub.created == ["sea_ice_inputs"]
     assert {stub.workspaces[layer] for layer in layers} == {"sea_ice_inputs"}
+
+
+def test_the_forecast_run_replaces_its_week_1_cells_as_a_database_layer(
+        published: Dict[str, List[float]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Week 1's cells replace last run's table of the same name, served from the static files' database store."""
+    nc_path = sic_to_nc.forecast_to_nc(encoded_forecast(), model_inputs(), tmp_path)
+    written = []
+    monkeypatch.setattr(gpd.GeoDataFrame, "to_postgis",
+                        lambda cells, name, engine, **kwargs: written.append((len(cells), name, engine, kwargs)))
+
+    importlib.import_module(SERVE_MODEL).add_cells_polygons_to_geoserver(nc_path)
+
+    assert written == [(len(sic_to_nc.cells_polygons(nc_path, 0)), "sic_forecast_week1_polygons", "engine",
+                        {"if_exists": "replace", "index": False})]
+    assert published == {"sic_forecast_week1_polygons": ["static_files", "static_files_db"]}

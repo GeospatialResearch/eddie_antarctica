@@ -90,7 +90,7 @@ def forecast_sea_ice(inputs_path: str) -> str:
     """
     Run the sea ice model on the inputs, write the forecast and publish its map layer, then its inputs' layers.
 
-    The inputs are published last, so failing to publish them cannot stop the forecast or its own layers.
+    The inputs, then week 1 as polygons, are published last, so neither can stop the forecast or its own layers.
 
     Parameters
     ----------
@@ -106,6 +106,7 @@ def forecast_sea_ice(inputs_path: str) -> str:
     serve_model.add_forecast_to_geoserver(nc_path, EnvVariable.SIC_MODEL_DIR / land_mask_from_nsidc.FILE_NAME)
     publish_sea_ice_runs()
     serve_model.add_inputs_to_geoserver(pathlib.Path(inputs_path))
+    serve_model.add_cells_polygons_to_geoserver(nc_path)
     return nc_path.as_posix()
 
 
