@@ -28,6 +28,7 @@ dependencies = [
     "geopandas",
     "geovoronoi",
     "lxml",
+    "mcp==2.3.0",
     "OWSLib",
     "pandas",
     "plotly",

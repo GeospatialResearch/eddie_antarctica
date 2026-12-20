@@ -1,0 +1,15 @@
+[project]
+name = "agent-chat"
+version = "0.1.0"
+description = "Local demo: chat with the twin through its MCP adapter, beside a live Terria map"
+requires-python = ">=3.11"
+dependencies = [
+    "openai-agents[litellm]==0.27.0",
+    "gradio==6.33.0",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+package = false
