@@ -74,7 +74,13 @@ def test_sea_ice_forecast_process_is_listed() -> None:
             "id": "sic",
             "color": {"colorColumn": "sic", "mapType": "bin", "binMaximums": [0.15, 0.2, 0.4, 0.6, 0.8, 1],
                       "binColors": ["#08306b", "#2171b5", "#4292c6", "#6baed6", "#9ecae1", "#ffffff"]},
-            "outline": {"null": {"color": "rgba(0,0,0,0)"}},
+            "outline": {"mapType": "bin", "column": "sic", "bin": [
+                {"maxValue": 0.15, "color": "#08306b", "width": 1},
+                {"maxValue": 0.2, "color": "#2171b5", "width": 1},
+                {"maxValue": 0.4, "color": "#4292c6", "width": 1},
+                {"maxValue": 0.6, "color": "#6baed6", "width": 1},
+                {"maxValue": 0.8, "color": "#9ecae1", "width": 1},
+                {"maxValue": 1, "color": "#ffffff", "width": 1}]},
         }],
         "activeStyle": "sic",
     }, {
