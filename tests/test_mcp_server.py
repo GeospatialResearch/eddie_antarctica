@@ -20,6 +20,7 @@
 import importlib
 import io
 import json
+import os
 import pathlib
 import sys
 import threading
@@ -34,9 +35,13 @@ import pywps
 from mcp.server.mcpserver.exceptions import ToolError
 from werkzeug.test import Client
 
-from eddie_antarctica import mcp_server, wms_point
-from eddie_antarctica.sea_ice.model import sic_to_nc
-from tests.test_sea_ice.test_model.test_sic_to_nc import encoded_forecast, model_inputs
+# The core EnvVariable that mcp_server extends reads every env var as it is imported; these have no default.
+for name in ["DATA_DIR_GEOSERVER", "POSTGRES_HOST", "POSTGRES_PASSWORD"]:
+    os.environ.setdefault(name, "unused")
+
+from eddie_antarctica import mcp_server, wms_point  # noqa: E402
+from eddie_antarctica.sea_ice.model import sic_to_nc  # noqa: E402
+from tests.test_sea_ice.test_model.test_sic_to_nc import encoded_forecast, model_inputs  # noqa: E402
 
 PUBLIC = "http://localhost:5000"
 INTERNAL = "http://backend:5000"
