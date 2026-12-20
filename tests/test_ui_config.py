@@ -48,6 +48,11 @@ def test_client_config_points_terrain_at_self_hosted_backend() -> None:
     assert config["parameters"]["cesiumTerrainUrl"] == "$BACKEND_URL/terrain"
 
 
+def test_no_catalog_link_is_escaped_twice() -> None:
+    """A link escaped twice in the file reaches Terria with stray backslashes around its URL and doesn't open."""
+    assert '\\\\\\"' not in CATALOG_PATH.read_text()
+
+
 def test_sea_ice_forecast_process_is_listed() -> None:
     """Terria lists the antarctica.sea_ice_forecast WPS process (the core namespaces it), then the timeline of each
     week's newest forecast as one layer, which Terria gives a time slider, then every run by date."""

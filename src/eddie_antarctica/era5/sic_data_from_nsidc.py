@@ -45,6 +45,8 @@ NSIDC_CDR_BASE_URL = "https://noaadata.apps.nsidc.org/NOAA/G10016_V4/south/daily
 NSIDC_CDR_VAR = "cdr_seaice_conc"
 #: 0.25-degree cells per 1-degree cell along each axis.
 COARSEN_FACTOR = 4
+#: A day with more missing (NaN) cells than this is broken, not a day without ice.
+MAX_MISSING_FRACTION = 0.5
 
 
 def _http_listing(url: str) -> List[str]:
@@ -108,7 +110,8 @@ def nsidc_file_to_points(path: Path) -> Tuple[np.ndarray, np.ndarray, np.ndarray
 
     Land / missing cells (NaN) are set to 0, matching the historical SIC grid, so they feed 0
     into the regrid rather than being dropped: dropping them lets the interpolation back-fill
-    land with nearby ocean ice.
+    land with nearby ocean ice. A day that is mostly NaN is a broken or empty file, so it fails the
+    run rather than passing for open water.
 
     Parameters
     ----------
@@ -119,9 +122,16 @@ def nsidc_file_to_points(path: Path) -> Tuple[np.ndarray, np.ndarray, np.ndarray
     -------
     Tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray, pandas.Timestamp]
         2D longitude (0..360), latitude and SIC on the polar grid, and the file's day.
+
+    Raises
+    ------
+    ValueError
+        If more than ``MAX_MISSING_FRACTION`` of the file's cells are NaN.
     """
     with xr.open_dataset(path) as ds:
         sic = ds[NSIDC_CDR_VAR].isel(time=0).values.astype("float64")
+        if np.isnan(sic).mean() > MAX_MISSING_FRACTION:
+            raise ValueError(f"{path.name} is {np.isnan(sic).mean():.0%} missing: a broken day, not open water")
         sic = np.where(np.isnan(sic), 0.0, sic)
         sic = np.where(sic > 1.0, 0.0, sic)  # coast / land flags (2.53, 2.54) are no ice, as in prep_utils
         transformer = pyproj.Transformer.from_crs(ds["crs"].attrs.get("proj4text", "EPSG:3412"), "EPSG:4326",
